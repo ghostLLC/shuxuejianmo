@@ -16,12 +16,7 @@ import pandas as pd
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from config import CACHE, DT, FIG, MISSING_FLUE_HEATS, TAB
-from delay_model import (
-    bootstrap_curve,
-    delay_events,
-    delay_function,
-    select_curve,
-)
+from delay_model import delay_events
 from load_data import ATTACHMENTS, load_heat
 from pspline import (
     fit_unconstrained_series,
@@ -68,15 +63,6 @@ def _fit_gas(time: np.ndarray, values: np.ndarray) -> dict:
         "rate": reported,
         "negative_fraction": abs(negative_mass) / max(positive_mass, 1e-8),
     }
-
-
-def _cause_time(time: np.ndarray, flow: np.ndarray, delay) -> np.ndarray:
-    tau = np.asarray(delay(flow), dtype=float)
-    psi = time + tau
-    if np.all(np.diff(psi) > 1e-6):
-        # Invert t = t* + tau(q(t*)).
-        return np.interp(time, psi, time, left=np.nan, right=np.nan)
-    return time - tau
 
 
 def _piecewise_design(x: np.ndarray, breaks: list[float]) -> np.ndarray:
@@ -177,35 +163,32 @@ def main() -> None:
         signals[heat_index] = record
         _plot_heat(heat_id, record, fig_dir)
 
-    selected = select_curve([events for events in events_by_heat if events])
-    winner = selected["winner"]
-    theta = selected["fits"][winner]["theta"]
-    delay = delay_function(winner, theta)
-    flow_grid = np.linspace(2.0, 12.0, 21)
-    band = bootstrap_curve([events for events in events_by_heat if events], winner, flow_grid)
     event_rows = [row for events in events_by_heat for row in events]
     pd.DataFrame(event_rows).to_csv(TAB / "q2_delay_events.csv", index=False)
-    curve_table = pd.DataFrame(
-        {
-            "flow_m3_s": flow_grid,
-            "delay_s": delay(flow_grid),
-            "delay_p2.5": band["low"],
-            "delay_p97.5": band["high"],
-        }
-    )
-    curve_table.to_csv(TAB / "q2_delay_curve.csv", index=False)
-    _plot_delay(event_rows, flow_grid, delay(flow_grid), band, winner, fig_dir)
+    curve_path = TAB / "q2_delay_curve.csv"
+    if curve_path.exists():
+        curve_path.unlink()
+    shifted_path = TAB / "q2_stoichiometry_shifted.csv"
+    if shifted_path.exists():
+        shifted_path.unlink()
+    _plot_delay(event_rows, None, None, None, None, fig_dir)
+    correlations = [float(row["correlation"]) for row in event_rows]
+    summary = {
+        "identified": False,
+        "reason": "局部对齐不足 3 个，整段导数互相关峰值只有 0.07–0.29，同一炉两种气体对不齐，流量水平没有拉开。不估计时延曲线。",
+        "n_peaks": len(event_rows),
+        "correlation_min": min(correlations) if correlations else None,
+        "correlation_max": max(correlations) if correlations else None,
+        "delay_source": sorted(set(delay_sources)),
+    }
+    (TAB / "q2_delay_summary.json").write_text(json.dumps(summary, ensure_ascii=False, indent=2), encoding="utf-8")
 
     relation_rows = []
     for heat_index, record in signals.items():
         if "co2" not in record:
             continue
-        cause = _cause_time(record["time"], record["flow"], delay)
-        valid = np.isfinite(cause)
-        oxygen_cause = np.interp(cause[valid], record["time"], record["oxygen"])
         for name, total_key in (("CO2", "co2_total"), ("CO", "co_total")):
-            total = record[total_key][valid]
-            fit = _best_segmentation(oxygen_cause, total)
+            fit = _best_segmentation(record["oxygen"], record[total_key])
             slopes = _slopes_from_coef(fit["coef"], fit["breaks"])
             relation_rows.append(
                 {
@@ -220,23 +203,6 @@ def main() -> None:
                 }
             )
     pd.DataFrame(relation_rows).to_csv(TAB / "q2_stoichiometry.csv", index=False)
-    summary = {
-        "winner": winner,
-        "boundary_fallback": bool(selected.get("boundary_fallback", False)),
-        "theta": theta.tolist(),
-        "models": {
-            name: {"theta": fit["theta"].tolist(), "sse": fit["sse"], "loho": fit.get("loho")}
-            for name, fit in selected["fits"].items()
-        },
-        "n_events": len(event_rows),
-        "delay_source": sorted(set(delay_sources)),
-        "delay_at_flow": {
-            str(level): float(np.asarray(delay(np.array([level]))).reshape(-1)[0])
-            for level in (2.5, 5.0, 8.0, 11.0)
-        },
-    }
-    (TAB / "q2_delay_summary.json").write_text(json.dumps(summary, ensure_ascii=False, indent=2), encoding="utf-8")
-    np.savez(CACHE / "q2_delay_model.npz", winner=np.array(winner), theta=theta)
     for heat_index, record in signals.items():
         payload = {key: value for key, value in record.items() if isinstance(value, np.ndarray)}
         np.savez(CACHE / f"q2_signal_{heat_index:02d}.npz", **payload)

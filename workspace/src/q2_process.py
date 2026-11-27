@@ -195,26 +195,26 @@ def _plot_heat(heat_id: str, record: dict, out_dir: Path) -> None:
     missing = "co2" not in record
     fig, axes = plt.subplots(3, 2, figsize=(10.5, 8.2), sharex=True)
     series = [
-        (axes[0, 0], record["flow"], "氧枪流量", "m³/s"),
-        (axes[0, 1], record["oxygen"], "累计耗氧", "m³"),
+        (axes[0, 0], record["flow"], "Lance flow", "m³/s"),
+        (axes[0, 1], record["oxygen"], "Cumulative oxygen", "m³"),
     ]
     if missing:
         for ax, title in (
-            (axes[1, 0], r"$CO_2$ 流量"),
-            (axes[1, 1], "CO 流量"),
-            (axes[2, 0], r"$CO_2$ 累计排放"),
-            (axes[2, 1], "CO 累计排放"),
+            (axes[1, 0], r"$CO_2$ flow"),
+            (axes[1, 1], "CO flow"),
+            (axes[2, 0], r"Cumulative $CO_2$"),
+            (axes[2, 1], "Cumulative CO"),
         ):
-            ax.text(0.5, 0.5, "附件中该烟气通道全为 0，按缺失处理", ha="center", va="center", transform=ax.transAxes)
+            ax.text(0.5, 0.5, "Flue-gas columns are identically zero and are treated as missing", ha="center", va="center", transform=ax.transAxes)
             ax.set_title(title)
             ax.set_axis_off()
     else:
         series.extend(
             [
-                (axes[1, 0], record["co2"], r"$CO_2$ 流量", "m³/s"),
-                (axes[1, 1], record["co"], "CO 流量", "m³/s"),
-                (axes[2, 0], record["co2_total"], r"$CO_2$ 累计排放", "m³"),
-                (axes[2, 1], record["co_total"], "CO 累计排放", "m³"),
+                (axes[1, 0], record["co2"], r"$CO_2$ flow", "m³/s"),
+                (axes[1, 1], record["co"], "CO flow", "m³/s"),
+                (axes[2, 0], record["co2_total"], r"Cumulative $CO_2$", "m³"),
+                (axes[2, 1], record["co_total"], "Cumulative CO", "m³"),
             ]
         )
     for ax, values, title, unit in series:
@@ -222,9 +222,9 @@ def _plot_heat(heat_id: str, record: dict, out_dir: Path) -> None:
         ax.set_title(title)
         ax.set_ylabel(unit)
         ax.grid(alpha=0.25)
-    axes[2, 0].set_xlabel("时间 t (s)")
-    axes[2, 1].set_xlabel("时间 t (s)")
-    fig.suptitle(f"炉次 {heat_id}")
+    axes[2, 0].set_xlabel("Time (s)")
+    axes[2, 1].set_xlabel("Time (s)")
+    fig.suptitle(f"Heat {heat_id}")
     fig.tight_layout()
     fig.savefig(out_dir / f"{heat_id}_signals.png", dpi=140)
     plt.close(fig)
@@ -283,7 +283,7 @@ def _clock_mean_from_pairs(oxygen: np.ndarray, gas: np.ndarray) -> tuple[np.ndar
 def _delay_by_flow(signals: dict) -> tuple[pd.DataFrame, dict]:
     """Delay at the lance flow that generated the gas.
 
-    r(s+τ) is compared with the leave-one-heat bin mean of gas at oxygen V(s).
+    r(s+tau) is compared with the leave-one-heat bin mean of gas at oxygen V(s).
     Each heat is scaled by its own zero-lag error before averaging, so one heat
     with a large gas variance cannot choose the lag.
     """
@@ -324,7 +324,7 @@ def _delay_by_flow(signals: dict) -> tuple[pd.DataFrame, dict]:
                         "delay_high_s": None,
                         "mse_ratio_15s": None,
                         "mse_ratio_30s": None,
-                        "status": "炉次不足",
+                        "status": "too few heats",
                     }
                 )
                 continue
@@ -343,14 +343,14 @@ def _delay_by_flow(signals: dict) -> tuple[pd.DataFrame, dict]:
                     "delay_high_s": max(tied),
                     "mse_ratio_15s": float(mean_ratio[15]),
                     "mse_ratio_30s": float(mean_ratio[30]),
-                    "status": "已估计",
+                    "status": "estimated",
                 }
             )
     table = pd.DataFrame(rows)
     summary = {
-        "estimand": "产生时刻流量 q(s) 分档，留一炉比较 r(s+τ) 与 f(V(s))",
-        "aggregation": "各炉先除以本炉 τ=0 的均方误差，再取平均",
-        "equivalence": "平均相对误差不超过最小值 1% 的平移视为不可区分",
+        "estimand": "bin by generation-time flow q(s); compare r(s+tau) with leave-one-heat f(V(s))",
+        "aggregation": "divide each heat by its own tau=0 mean squared error, then average",
+        "equivalence": "shifts within 1 percent of the minimum average relative error are not distinguished",
         "minimum_heats": 4,
         "by_flow": rows,
     }
@@ -367,18 +367,18 @@ def _plot_delay_loss(table: pd.DataFrame, out_dir: Path) -> None:
         high = part["delay_high_s"].to_numpy(dtype=float)
         point = part["delay_s"].to_numpy(dtype=float)
         known = np.isfinite(point)
-        ax.bar(position[known], (high - low)[known], bottom=low[known], color="#bfd7ea", label="1% 等价区间")
-        ax.scatter(position[known], point[known], color="#1f4e79", zorder=3, label="最小误差")
+        ax.bar(position[known], (high - low)[known], bottom=low[known], color="#bfd7ea", label="1% interval")
+        ax.scatter(position[known], point[known], color="#1f4e79", zorder=3, label="minimum")
         for index in position[~known]:
-            ax.text(index, 0.3, "炉次不足", ha="center", va="bottom", fontsize=8)
+            ax.text(index, 0.3, "too few heats", ha="center", va="bottom", fontsize=8)
         ax.set_xticks(position)
         ax.set_xticklabels(labels)
-        ax.set_xlabel("氧枪流量 (m³/s)")
-        ax.set_ylabel("时延 τ (s)")
+        ax.set_xlabel("Lance flow (m³/s)")
+        ax.set_ylabel(r"Delay $\tau$ (s)")
         ax.set_title(r"$CO_2$" if gas_name == "CO2" else "CO")
         ax.set_ylim(0, 8)
         ax.grid(axis="y", alpha=0.25)
-    fig.suptitle("不同氧枪流量下的烟气时延")
+    fig.suptitle("Flue-gas delay by lance flow at the generation time")
     fig.tight_layout()
     fig.savefig(out_dir / "delay_vs_flow.png", dpi=150)
     plt.close(fig)

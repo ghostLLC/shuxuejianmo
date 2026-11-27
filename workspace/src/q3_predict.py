@@ -107,6 +107,7 @@ def prepare() -> dict:
             "gas": np.column_stack([signal["co2_raw"], signal["co_raw"]]),
             "absolute": smoothed,
             "shape": np.column_stack([smoothed / scale, np.log(scale.ravel())]),
+            "prefix": max(30, int(0.3 * len(smoothed))),
         }
     return prepared
 
@@ -197,14 +198,14 @@ def _attach_oxygen(prepared: dict) -> None:
 
 def _plot_primary(collected, fig_dir: Path) -> None:
     for key, title, filename in (
-        ("combined", r"留一炉：$CO_2$ 流量", "loho_co2.png"),
-        ("combined", "留一炉：CO 流量", "loho_co.png"),
+        ("combined", r"Leave-one-heat $CO_2$ flow", "loho_co2.png"),
+        ("combined", "Leave-one-heat CO flow", "loho_co.png"),
     ):
         column = 0 if "CO_2" in title else 1
         fig, axes = plt.subplots(3, 3, figsize=(11, 8))
         for ax, item in zip(axes.ravel(), collected):
-            ax.plot(item["y"][:, column], color="#9ca3af", lw=1.0, label="实测")
-            ax.plot(item["combined"][:, column], color="#b45309" if column == 0 else "#1d4e89", lw=1.0, label="预测")
+            ax.plot(item["y"][:, column], color="#9ca3af", lw=1.0, label="measured")
+            ax.plot(item["combined"][:, column], color="#b45309" if column == 0 else "#1d4e89", lw=1.0, label="predicted")
             ax.set_title(item["heat_id"])
             ax.grid(alpha=0.2)
         axes[0, 0].legend(frameon=False, fontsize=8)
@@ -244,8 +245,10 @@ def _member_predictions(prepared, train_ids, target_ids, edges, mean, include_cl
             if include_clock:
                 clock = _apply_clock(edges, mean, prepared[heat_id]["oxygen"])
             features = _design(prepared[heat_id], clock)
+            start = int(prepared[heat_id]["prefix"])
+            features = features[start:]
             xs.append(features)
-            ys.append(prepared[heat_id]["gas"])
+            ys.append(prepared[heat_id]["gas"][start:])
             owners.append(np.full(len(features), heat_id))
         return np.vstack(xs), np.vstack(ys), np.concatenate(owners)
 
@@ -279,7 +282,7 @@ def _member_predictions(prepared, train_ids, target_ids, edges, mean, include_cl
         similar[rows] = np.tensordot(weights, np.stack(forecasts, axis=0), axes=(0, 0))
     out["similarity"] = similar
     if include_clock:
-        oxygen = np.concatenate([prepared[i]["oxygen"] for i in target_ids])
+        oxygen = np.concatenate([prepared[i]["oxygen"][int(prepared[i]["prefix"]):] for i in target_ids])
         out["oxygen"] = _clip(_apply_clock(edges, mean, oxygen))
     return out
 

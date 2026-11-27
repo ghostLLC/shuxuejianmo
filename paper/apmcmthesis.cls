@@ -147,7 +147,7 @@
 \fancypagestyle{mainmatterstyle}{% style for mainmatter
 \fancyhf{}
 \lhead{\small \team}
-\rhead{\small  Page \thepage\ of \pageref{LastPage}}
+\rhead{\small  Page \thepage\ of \MainLastPage}
 }
 % 数学环境, 定理等设置
 \newtheorem{definition}{\tzmcm@cap@definition}

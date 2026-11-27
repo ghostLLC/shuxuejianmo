@@ -1,7 +1,7 @@
 {
-  "estimand": "产生时刻流量 q(s) 分档，留一炉比较 r(s+τ) 与 f(V(s))",
-  "aggregation": "各炉先除以本炉 τ=0 的均方误差，再取平均",
-  "equivalence": "平均相对误差不超过最小值 1% 的平移视为不可区分",
+  "estimand": "bin by generation-time flow q(s); compare r(s+tau) with leave-one-heat f(V(s))",
+  "aggregation": "divide each heat by its own tau=0 mean squared error, then average",
+  "equivalence": "shifts within 1 percent of the minimum average relative error are not distinguished",
   "minimum_heats": 4,
   "by_flow": [
     {
@@ -14,7 +14,7 @@
       "delay_high_s": 0.0,
       "mse_ratio_15s": 1.4841664001606105,
       "mse_ratio_30s": 3.5268000199821072,
-      "status": "已估计"
+      "status": "estimated"
     },
     {
       "gas": "CO2",
@@ -26,7 +26,7 @@
       "delay_high_s": 3.0,
       "mse_ratio_15s": 1.4611735544319326,
       "mse_ratio_30s": 2.4140537583035284,
-      "status": "已估计"
+      "status": "estimated"
     },
     {
       "gas": "CO2",
@@ -38,7 +38,7 @@
       "delay_high_s": 0.0,
       "mse_ratio_15s": 1.4702069218618654,
       "mse_ratio_30s": 2.031816959934618,
-      "status": "已估计"
+      "status": "estimated"
     },
     {
       "gas": "CO2",
@@ -50,7 +50,7 @@
       "delay_high_s": null,
       "mse_ratio_15s": null,
       "mse_ratio_30s": null,
-      "status": "炉次不足"
+      "status": "too few heats"
     },
     {
       "gas": "CO",
@@ -62,7 +62,7 @@
       "delay_high_s": 0.0,
       "mse_ratio_15s": 1.325708718612763,
       "mse_ratio_30s": 2.6506691179253425,
-      "status": "已估计"
+      "status": "estimated"
     },
     {
       "gas": "CO",
@@ -74,7 +74,7 @@
       "delay_high_s": 1.0,
       "mse_ratio_15s": 1.2961716026555066,
       "mse_ratio_30s": 1.7620676210846573,
-      "status": "已估计"
+      "status": "estimated"
     },
     {
       "gas": "CO",
@@ -86,7 +86,7 @@
       "delay_high_s": 0.0,
       "mse_ratio_15s": 1.3050592285458018,
       "mse_ratio_30s": 1.7620877714489669,
-      "status": "已估计"
+      "status": "estimated"
     },
     {
       "gas": "CO",
@@ -98,7 +98,7 @@
       "delay_high_s": null,
       "mse_ratio_15s": null,
       "mse_ratio_30s": null,
-      "status": "炉次不足"
+      "status": "too few heats"
     }
   ]
 }

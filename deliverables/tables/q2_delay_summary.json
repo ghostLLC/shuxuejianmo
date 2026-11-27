@@ -1,10 +1,110 @@
 {
-  "identified": false,
-  "reason": "局部对齐不足 3 个，整段导数互相关峰值只有 0.07–0.29，同一炉两种气体对不齐，流量水平没有拉开。不估计时延曲线。",
-  "n_peaks": 18,
-  "correlation_min": 0.07379921483828845,
-  "correlation_max": 0.28573673207298744,
-  "delay_source": [
-    "heat_derivative"
+  "estimand": "留一炉均方误差最小的平移，使烟气流量对齐到 V(t-τ)",
+  "equivalence": "均方误差不超过最小值 1% 的平移视为不可区分",
+  "by_flow": [
+    {
+      "gas": "CO2",
+      "flow_low": 0.0,
+      "flow_high": 4.0,
+      "n": 1776,
+      "delay_s": 0.0,
+      "delay_low_s": 0.0,
+      "delay_high_s": 0.0,
+      "mse": 4.44606456075072,
+      "mse_ratio_5s": 1.0115708200503326,
+      "mse_ratio_15s": 3.1458819786402663,
+      "mse_ratio_30s": 3.1881879270457967
+    },
+    {
+      "gas": "CO2",
+      "flow_low": 4.0,
+      "flow_high": 6.0,
+      "n": 8544,
+      "delay_s": 1.0,
+      "delay_low_s": 0.0,
+      "delay_high_s": 3.0,
+      "mse": 3.4491456376664162,
+      "mse_ratio_5s": 1.0210868651119418,
+      "mse_ratio_15s": 1.0640678709916584,
+      "mse_ratio_30s": 1.1635533588518492
+    },
+    {
+      "gas": "CO2",
+      "flow_low": 6.0,
+      "flow_high": 8.0,
+      "n": 1235,
+      "delay_s": 4.0,
+      "delay_low_s": 3.0,
+      "delay_high_s": 4.0,
+      "mse": 4.5099979919436235,
+      "mse_ratio_5s": 1.0103686789244684,
+      "mse_ratio_15s": 1.203186386002883,
+      "mse_ratio_30s": 1.323572922516195
+    },
+    {
+      "gas": "CO2",
+      "flow_low": 8.0,
+      "flow_high": 20.0,
+      "n": 515,
+      "delay_s": 0.0,
+      "delay_low_s": 0.0,
+      "delay_high_s": 0.0,
+      "mse": 9.922562474558601,
+      "mse_ratio_5s": 1.2964897593269733,
+      "mse_ratio_15s": 1.8603668825913062,
+      "mse_ratio_30s": 2.643504596316607
+    },
+    {
+      "gas": "CO",
+      "flow_low": 0.0,
+      "flow_high": 4.0,
+      "n": 1776,
+      "delay_s": 0.0,
+      "delay_low_s": 0.0,
+      "delay_high_s": 0.0,
+      "mse": 22.753551529215105,
+      "mse_ratio_5s": 1.0175792473010652,
+      "mse_ratio_15s": 3.4839381948828776,
+      "mse_ratio_30s": 3.45609069881431
+    },
+    {
+      "gas": "CO",
+      "flow_low": 4.0,
+      "flow_high": 6.0,
+      "n": 8544,
+      "delay_s": 1.0,
+      "delay_low_s": 0.0,
+      "delay_high_s": 4.0,
+      "mse": 31.13114761900595,
+      "mse_ratio_5s": 1.0140500531034145,
+      "mse_ratio_15s": 1.036372922393103,
+      "mse_ratio_30s": 1.0747668445187064
+    },
+    {
+      "gas": "CO",
+      "flow_low": 6.0,
+      "flow_high": 8.0,
+      "n": 1235,
+      "delay_s": 0.0,
+      "delay_low_s": 0.0,
+      "delay_high_s": 4.0,
+      "mse": 38.14876717075607,
+      "mse_ratio_5s": 1.0136143305896728,
+      "mse_ratio_15s": 1.1651103814338366,
+      "mse_ratio_30s": 1.2146812770654027
+    },
+    {
+      "gas": "CO",
+      "flow_low": 8.0,
+      "flow_high": 20.0,
+      "n": 515,
+      "delay_s": 0.0,
+      "delay_low_s": 0.0,
+      "delay_high_s": 0.0,
+      "mse": 35.15011062093862,
+      "mse_ratio_5s": 1.5229372333649305,
+      "mse_ratio_15s": 2.3017798425699225,
+      "mse_ratio_30s": 3.5092443753792275
+    }
   ]
 }

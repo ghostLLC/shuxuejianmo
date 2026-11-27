@@ -163,25 +163,17 @@ def main() -> None:
         signals[heat_index] = record
         _plot_heat(heat_id, record, fig_dir)
 
-    event_rows = [row for events in events_by_heat for row in events]
-    pd.DataFrame(event_rows).to_csv(TAB / "q2_delay_events.csv", index=False)
-    curve_path = TAB / "q2_delay_curve.csv"
-    if curve_path.exists():
-        curve_path.unlink()
-    shifted_path = TAB / "q2_stoichiometry_shifted.csv"
-    if shifted_path.exists():
-        shifted_path.unlink()
-    _plot_delay(event_rows, None, None, None, None, fig_dir)
-    correlations = [float(row["correlation"]) for row in event_rows]
-    summary = {
-        "identified": False,
-        "reason": "局部对齐不足 3 个，整段导数互相关峰值只有 0.07–0.29，同一炉两种气体对不齐，流量水平没有拉开。不估计时延曲线。",
-        "n_peaks": len(event_rows),
-        "correlation_min": min(correlations) if correlations else None,
-        "correlation_max": max(correlations) if correlations else None,
-        "delay_source": sorted(set(delay_sources)),
-    }
+    for obsolete in (
+        TAB / "q2_delay_curve.csv",
+        TAB / "q2_delay_events.csv",
+        TAB / "q2_stoichiometry_shifted.csv",
+    ):
+        if obsolete.exists():
+            obsolete.unlink()
+    delay_table, summary = _delay_by_flow(signals)
+    delay_table.to_csv(TAB / "q2_delay_by_flow.csv", index=False)
     (TAB / "q2_delay_summary.json").write_text(json.dumps(summary, ensure_ascii=False, indent=2), encoding="utf-8")
+    _plot_delay_loss(delay_table, fig_dir)
 
     relation_rows = []
     for heat_index, record in signals.items():
@@ -249,19 +241,111 @@ def _plot_heat(heat_id: str, record: dict, out_dir: Path) -> None:
     plt.close(fig)
 
 
-def _plot_delay(events, flow_grid, curve, band, winner, out_dir: Path) -> None:
-    fig, ax = plt.subplots(figsize=(6.4, 4.6))
-    if events:
-        flow = np.array([row["flow"] for row in events])
-        delay = np.array([row["delay"] for row in events])
-        gas = np.array([row["gas"] for row in events])
-        ax.scatter(flow[gas == 0], delay[gas == 0], s=28, label=r"$CO_2$", color="#b45309")
-        ax.scatter(flow[gas == 1], delay[gas == 1], s=28, label="CO", color="#1d4e89")
-    ax.set_xlabel("氧枪流量 q (m³/s)")
-    ax.set_ylabel("导数互相关峰值 (s)")
-    ax.set_title("这些峰值没有识别出运输时延")
-    ax.grid(alpha=0.25)
-    ax.legend(frameon=False)
+def _clock_mean(train: list[dict], delay: float, key: str) -> tuple[np.ndarray, np.ndarray]:
+    oxygen = np.concatenate(
+        [np.interp(item["time"] - delay, item["time"], item["oxygen"], left=float(item["oxygen"][0])) for item in train]
+    )
+    gas = np.concatenate([item[key] for item in train])
+    edges = np.linspace(0.0, 4000.0, 81)
+    bins = np.clip(np.digitize(oxygen, edges) - 1, 0, len(edges) - 2)
+    total = np.zeros(len(edges) - 1)
+    count = np.zeros(len(edges) - 1)
+    for bin_id in range(len(count)):
+        mask = bins == bin_id
+        if np.any(mask):
+            total[bin_id] = gas[mask].sum()
+            count[bin_id] = mask.sum()
+    mean = np.divide(total, count, out=np.zeros_like(total), where=count > 0)
+    known = np.flatnonzero(count > 0)
+    missing = np.flatnonzero(count == 0)
+    if known.size and missing.size:
+        mean[missing] = np.interp(missing, known, mean[known])
+    return edges, mean
+
+
+def _apply_mean(edges: np.ndarray, mean: np.ndarray, oxygen: np.ndarray) -> np.ndarray:
+    bins = np.clip(np.digitize(oxygen, edges) - 1, 0, len(mean) - 1)
+    return mean[bins]
+
+
+def _delay_by_flow(signals: dict) -> tuple[pd.DataFrame, dict]:
+    """Delay is the shift that best aligns flue gas with cumulative oxygen.
+
+    For a candidate lag, each held-out heat is predicted by the bin-mean gas of
+    the other heats at V(t-lag). The lag is estimated inside lance-flow bins
+    because the problem asks for the delay at different lance flow rates.
+    """
+    records = [record for record in signals.values() if "co2" in record]
+    lags = np.arange(0.0, 31.0, 1.0)
+    bins = ((0.0, 4.0), (4.0, 6.0), (6.0, 8.0), (8.0, 20.0))
+    rows = []
+    for key, gas_name in (("co2", "CO2"), ("co", "CO")):
+        for low, high in bins:
+            scores = []
+            sample_size = 0
+            for lag in lags:
+                square = 0.0
+                count = 0
+                for hold in records:
+                    train = [item for item in records if item is not hold]
+                    edges, mean = _clock_mean(train, float(lag), key)
+                    cause = np.interp(hold["time"] - lag, hold["time"], hold["oxygen"], left=float(hold["oxygen"][0]))
+                    error = hold[key] - _apply_mean(edges, mean, cause)
+                    mask = (hold["flow"] >= low) & (hold["flow"] < high)
+                    if int(mask.sum()) < 30:
+                        continue
+                    chosen = error[mask]
+                    square += float(np.dot(chosen, chosen))
+                    count += int(chosen.size)
+                if lag == 0.0:
+                    sample_size = count
+                scores.append(square / count if count else np.inf)
+            order = int(np.argmin(scores))
+            best = float(scores[order])
+            tied = [float(lag) for lag, score in zip(lags, scores) if score <= best * 1.01]
+            rows.append(
+                {
+                    "gas": gas_name,
+                    "flow_low": low,
+                    "flow_high": high,
+                    "n": sample_size,
+                    "delay_s": float(lags[order]),
+                    "delay_low_s": min(tied),
+                    "delay_high_s": max(tied),
+                    "mse": best,
+                    "mse_ratio_5s": float(scores[5] / scores[0]),
+                    "mse_ratio_15s": float(scores[15] / scores[0]),
+                    "mse_ratio_30s": float(scores[30] / scores[0]),
+                }
+            )
+    table = pd.DataFrame(rows)
+    summary = {
+        "estimand": "留一炉均方误差最小的平移，使烟气流量对齐到 V(t-τ)",
+        "equivalence": "均方误差不超过最小值 1% 的平移视为不可区分",
+        "by_flow": rows,
+    }
+    return table, summary
+
+
+def _plot_delay_loss(table: pd.DataFrame, out_dir: Path) -> None:
+    fig, axes = plt.subplots(1, 2, figsize=(9.2, 4.2), sharey=False)
+    for ax, gas_name in zip(axes, ("CO2", "CO")):
+        part = table[table["gas"] == gas_name]
+        labels = [f"{int(row.flow_low)}–{int(row.flow_high)}" for row in part.itertuples()]
+        position = np.arange(len(part))
+        low = part["delay_low_s"].to_numpy()
+        high = part["delay_high_s"].to_numpy()
+        point = part["delay_s"].to_numpy()
+        ax.bar(position, high - low, bottom=low, color="#bfd7ea", label="1% 等价区间")
+        ax.scatter(position, point, color="#1f4e79", zorder=3, label="最小误差")
+        ax.set_xticks(position)
+        ax.set_xticklabels(labels)
+        ax.set_xlabel("氧枪流量 (m³/s)")
+        ax.set_ylabel("时延 τ (s)")
+        ax.set_title(r"$CO_2$" if gas_name == "CO2" else "CO")
+        ax.set_ylim(0, 8)
+        ax.grid(axis="y", alpha=0.25)
+    fig.suptitle("不同氧枪流量下的烟气时延")
     fig.tight_layout()
     fig.savefig(out_dir / "delay_vs_flow.png", dpi=150)
     plt.close(fig)

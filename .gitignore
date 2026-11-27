@@ -5,3 +5,9 @@ __pycache__/
 Data/
 *.xlsb
 *.pdf
+!paper/main.pdf
+paper/*.aux
+paper/*.log
+paper/*.toc
+paper/*.out
+paper/*.synctex.gz

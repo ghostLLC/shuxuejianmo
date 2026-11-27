@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 import sys
 from pathlib import Path
 
@@ -96,9 +95,6 @@ def main() -> None:
         del fit
     frame = pd.DataFrame(rows)
     frame.to_csv(TAB / "q1_spectrum_summary.csv", index=False)
-    (TAB / "q1_spectrum_summary.json").write_text(
-        json.dumps(rows, ensure_ascii=False, indent=2), encoding="utf-8"
-    )
     print(frame.to_string(index=False), flush=True)
 
 

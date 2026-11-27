@@ -133,9 +133,6 @@ def main() -> None:
         summary = audit_heat(heat)
         rows.append(summary)
         print(json.dumps(summary, ensure_ascii=False), flush=True)
-    out = ROOT / "management" / "data_audit.json"
-    out.write_text(json.dumps(rows, ensure_ascii=False, indent=2), encoding="utf-8")
-    print("wrote", out)
 
 
 if __name__ == "__main__":

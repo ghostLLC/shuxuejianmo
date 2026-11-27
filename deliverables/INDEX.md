@@ -7,5 +7,6 @@
 - `tables/q2_delay_by_flow.csv`、`q2_delay_summary.json`：不同氧枪流量下的烟气时延。
 - `tables/q2_stoichiometry.csv`：同一时刻累计氧上的分段体积流量比。
 - `tables/q3_metrics.csv`：全体、分组、分炉光谱组合的留一误差，以及只含累计氧的对照。
-- `tables/q3_spectral_only_metrics.csv`：不用累计氧的光谱对照。
+- `tables/q3_weights.csv`：每炉全体、分组、分炉三项的组合权重。
+- `tables/q3_spectral_only_metrics.csv`：同一套组合去掉累计氧协变量后的对照。
 - `PAPER_HANDOFF.md`：论文可写内容与禁止加强的结论。

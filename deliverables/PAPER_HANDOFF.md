@@ -24,7 +24,7 @@ CO₂：0–4 m³/s 为 0 s（8 炉）；4–6 m³/s 的点估计是 1 s，不�
 
 留一炉合并结果：CO₂ 的 RMSE 为 1.92 m³/s、决定系数 0.888；CO 的 RMSE 为 6.12 m³/s、决定系数 0.893。九炉的决定系数都为正，最低的 CO₂ 是炉号 6C02057 的 0.602。图在 `deliverables/figures/q3/`，表是 `deliverables/tables/q3_metrics.csv`。三类模型的权重都为正，见 `deliverables/tables/q3_weights.csv`。
 
-只含累计氧、不含光谱时，CO₂ 决定系数 0.874，CO 为 0.910。组合模型的 CO₂ 略高，CO 略低。只含光谱、不含累计氧时，CO₂ 决定系数 0.326，CO 为 0.639，而且炉号 6C02058 的 CO₂ 决定系数为 -1.32。这个对照在 `deliverables/tables/q3_spectral_only_metrics.csv`，它不是主结果，也不能删掉。
+只含累计氧、不含光谱时，CO₂ 决定系数 0.874，CO 为 0.910。组合模型的 CO₂ 略高，CO 略低。只含光谱、不含累计氧时，用同一套全体、分组和分炉组合，样本仍是全部 12110 行。CO₂ 的 RMSE 为 5.09 m³/s、决定系数 0.211；CO 的 RMSE 为 12.67 m³/s、决定系数 0.539。同一张表里，全体 PLS 的 CO₂ 决定系数是 0.260，组合没有高于它。CO₂ 决定系数为负的炉次是 6C02058 的 -2.20、6B03271 的 -0.24 和 6C02057 的 -0.03。这个对照在 `deliverables/tables/q3_spectral_only_metrics.csv`，它不是主结果。
 
 附件 1 没有烟气标签，不能补成第十个监督分数。
 

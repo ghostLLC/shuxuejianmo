@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 import sys
 from pathlib import Path
 
@@ -14,15 +13,10 @@ import numpy as np
 import pandas as pd
 from scipy.optimize import minimize
 from sklearn.cross_decomposition import PLSRegression
-from sklearn.ensemble import HistGradientBoostingRegressor
-from sklearn.linear_model import RidgeCV
-from sklearn.multioutput import MultiOutputRegressor
-from sklearn.preprocessing import StandardScaler
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from config import CACHE, DT, FIG, MISSING_FLUE_HEATS, TAB
-from delay_model import delay_events, delay_function, select_curve
+from config import CACHE, FIG, MISSING_FLUE_HEATS, TAB
 from load_data import ATTACHMENTS, load_heat
 from pspline import (
     _fill_spikes,
@@ -36,19 +30,6 @@ plt.rcParams["font.sans-serif"] = ["Microsoft YaHei", "SimHei", "DejaVu Sans"]
 plt.rcParams["axes.unicode_minus"] = False
 
 COMMON_GRID = np.arange(341.0, 1023.0 + 1e-9, 2.0)
-HYPERS = []
-for representation in ("absolute", "shape"):
-    for rho in (1.0, 0.1):
-        for n_components in (6, 12):
-            for use_delay in (False, True):
-                HYPERS.append(
-                    {
-                        "representation": representation,
-                        "rho": rho,
-                        "n_components": n_components,
-                        "use_delay": use_delay,
-                    }
-                )
 
 
 def causal_spectra(spectrum: np.ndarray, wavelength: np.ndarray) -> np.ndarray:
@@ -96,11 +77,6 @@ def _pooled_lambda(rhs: np.ndarray, weighted: np.ndarray, nu: np.ndarray) -> flo
     return best[1]
 
 
-def _grid_censored_columns(wavelength: np.ndarray, censored: np.ndarray) -> np.ndarray:
-    """Columns of the common grid are not hard-censored; keep the hook for clarity."""
-    return np.zeros(COMMON_GRID.size, dtype=bool)
-
-
 def ewma(values: np.ndarray, rho: float) -> np.ndarray:
     if rho >= 1.0:
         return values
@@ -114,28 +90,6 @@ def ewma(values: np.ndarray, rho: float) -> np.ndarray:
     return out
 
 
-def physical_features(spectra: np.ndarray) -> np.ndarray:
-    grid = COMMON_GRID
-    dlam = np.gradient(grid)
-    total = spectra @ dlam
-    centroid = (spectra * grid) @ dlam / np.maximum(total, 1e-8)
-    columns = [np.log(np.maximum(total, 1e-8)), centroid]
-    edges = np.arange(341.0, 1023.0, 50.0)
-    for left, right in zip(edges[:-1], edges[1:]):
-        mask = (grid >= left) & (grid < right)
-        columns.append(spectra[:, mask].mean(axis=1))
-
-    def delta(series: np.ndarray) -> np.ndarray:
-        out = np.zeros_like(series)
-        shift = int(round(10.0 / DT))
-        out[shift:] = series[shift:] - series[:-shift]
-        return out
-
-    columns.append(delta(columns[0]))
-    columns.append(delta(centroid))
-    return np.column_stack(columns)
-
-
 def prepare() -> dict:
     prepared = {}
     for heat_index, _, _ in ATTACHMENTS:
@@ -145,57 +99,16 @@ def prepare() -> dict:
         signal = np.load(CACHE / f"q2_signal_{heat_index:02d}.npz")
         print(f"Q3 features {heat['heat_id']}", flush=True)
         spectra = causal_spectra(np.asarray(heat["spectrum"], dtype=float), np.asarray(heat["wavelength"], dtype=float))
-        absolute = {rho: ewma(spectra.astype(float), rho) for rho in (1.0, 0.1)}
-        shape = {}
-        for rho, values in absolute.items():
-            scale = np.maximum(values.mean(axis=1, keepdims=True), 1e-8)
-            shape[rho] = np.column_stack([values / scale, np.log(scale.ravel())])
-        events, _ = delay_events(
-            signal["time"],
-            signal["flow"],
-            np.column_stack([signal["co2"], signal["co"]]),
-            DT,
-        )
+        smoothed = ewma(spectra.astype(float), 0.1)
+        scale = np.maximum(smoothed.mean(axis=1, keepdims=True), 1e-8)
         prepared[heat_index] = {
             "heat_id": str(heat["heat_id"]),
             "group": "B" if heat_index <= 4 else "C",
-            "time": signal["time"],
-            "flow": signal["flow"],
             "gas": np.column_stack([signal["co2_raw"], signal["co_raw"]]),
-            "events": events,
-            "absolute": absolute,
-            "shape": shape,
-            "physical": {rho: physical_features(absolute[rho]) for rho in (1.0, 0.1)},
-            "mean_spectrum": spectra.astype(float).mean(axis=0),
+            "absolute": smoothed,
+            "shape": np.column_stack([smoothed / scale, np.log(scale.ravel())]),
         }
     return prepared
-
-
-def _curve_from(prepared: dict, heat_ids: list[int]):
-    grouped = [prepared[heat_id]["events"] for heat_id in heat_ids]
-    if sum(len(events) for events in grouped) < 3:
-        delays = [row["delay"] for events in grouped for row in events]
-        fallback = float(np.median(delays)) if delays else 0.0
-        return delay_function("constant", np.array([fallback])), "constant"
-    selected = select_curve(grouped)
-    kind = selected["winner"]
-    return delay_function(kind, selected["fits"][kind]["theta"]), kind
-
-
-def _targets(record: dict, delay_fn, use_delay: bool) -> tuple[np.ndarray, np.ndarray]:
-    time = record["time"]
-    if use_delay:
-        query = time + np.asarray(delay_fn(record["flow"]), dtype=float)
-    else:
-        query = time
-    valid = (query >= time[0]) & (query <= time[-1])
-    target = np.column_stack([np.interp(query, time, record["gas"][:, k]) for k in (0, 1)])
-    return target, valid
-
-
-def _matrix(record: dict, hyper: dict, valid: np.ndarray) -> np.ndarray:
-    source = record[hyper["representation"]][hyper["rho"]]
-    return np.asarray(source[valid], dtype=float)
 
 
 def _clip(pred: np.ndarray) -> np.ndarray:
@@ -208,152 +121,6 @@ def _pls(x_train, y_train, x_test, n_components: int) -> np.ndarray:
     model = PLSRegression(n_components=n_components, scale=True)
     model.fit(x_train, y_train)
     return _clip(model.predict(x_test))
-
-
-def _standardized_sse(y_true: np.ndarray, y_pred: np.ndarray, mean: np.ndarray, scale: np.ndarray) -> float:
-    resid = (y_true - y_pred) / scale
-    return float(np.sum(resid ** 2))
-
-
-def select_hyper(prepared: dict, train: list[int]) -> dict:
-    best = None
-    for hyper in HYPERS:
-        total = 0.0
-        count = 0
-        for hold in train:
-            inner = [heat_id for heat_id in train if heat_id != hold]
-            delay_fn, _ = _curve_from(prepared, inner)
-            blocks_x = []
-            blocks_y = []
-            for heat_id in inner:
-                target, valid = _targets(prepared[heat_id], delay_fn, hyper["use_delay"])
-                if hyper["use_delay"]:
-                    pass
-                else:
-                    delayed, delayed_valid = _targets(prepared[heat_id], delay_fn, True)
-                    valid = valid & delayed_valid
-                if valid.sum() < 30:
-                    continue
-                blocks_x.append(_matrix(prepared[heat_id], hyper, valid))
-                blocks_y.append(target[valid])
-            target_h, valid_h = _targets(prepared[hold], delay_fn, hyper["use_delay"])
-            if not hyper["use_delay"]:
-                _, delayed_valid = _targets(prepared[hold], delay_fn, True)
-                valid_h = valid_h & delayed_valid
-            if not blocks_x or valid_h.sum() < 30:
-                continue
-            x_train = np.vstack(blocks_x)
-            y_train = np.vstack(blocks_y)
-            scale = np.maximum(y_train.std(axis=0), 1e-6)
-            mean = y_train.mean(axis=0)
-            pred = _pls(x_train, y_train, _matrix(prepared[hold], hyper, valid_h), hyper["n_components"])
-            total += _standardized_sse(target_h[valid_h], pred, mean, scale)
-            count += int(valid_h.sum())
-        if count == 0:
-            continue
-        score = total / count
-        print(f"  hyper {hyper} score {score:.4f}", flush=True)
-        if best is None or score < best[0]:
-            best = (score, hyper)
-    if best is None:
-        raise RuntimeError("hyperparameter search produced no valid fold")
-    return best[1]
-
-
-def _fit_predict_members(prepared, train, test, hyper, delay_fn):
-    """Return member predictions on each test heat and the training matrices."""
-
-    def pack(heat_ids):
-        xs, ys, groups, ids = [], [], [], []
-        for heat_id in heat_ids:
-            target, valid = _targets(prepared[heat_id], delay_fn, hyper["use_delay"])
-            if not hyper["use_delay"]:
-                _, delayed_valid = _targets(prepared[heat_id], delay_fn, True)
-                valid = valid & delayed_valid
-            if valid.sum() < 30:
-                continue
-            xs.append(_matrix(prepared[heat_id], hyper, valid))
-            ys.append(target[valid])
-            groups.append(np.full(valid.sum(), heat_id))
-            ids.append(heat_id)
-        return np.vstack(xs), np.vstack(ys), np.concatenate(groups), ids
-
-    x_train, y_train, group_train, _ = pack(train)
-    x_test, y_test, group_test, _ = pack(test)
-    n_components = hyper["n_components"]
-    members = {}
-    members["global"] = _pls(x_train, y_train, x_test, n_components)
-    # Group models.
-    group_pred = np.zeros_like(y_test)
-    for name in ("B", "C"):
-        train_rows = np.array([prepared[int(h)]["group"] == name for h in group_train])
-        test_rows = np.array([prepared[int(h)]["group"] == name for h in group_test])
-        if train_rows.sum() < 40 or test_rows.sum() == 0:
-            continue
-        group_pred[test_rows] = _pls(x_train[train_rows], y_train[train_rows], x_test[test_rows], n_components)
-    members["group"] = group_pred
-    # Similarity ensemble of per-heat models.
-    distance_scale = _similarity_scale(prepared, train)
-    per_heat_models = {}
-    for heat_id in train:
-        rows = group_train == heat_id
-        if rows.sum() < 40:
-            continue
-        model = PLSRegression(n_components=max(1, min(n_components, int(rows.sum()) // 10, x_train.shape[1])), scale=True)
-        model.fit(x_train[rows], y_train[rows])
-        per_heat_models[heat_id] = model
-    sim = np.zeros_like(y_test)
-    for heat_id in np.unique(group_test):
-        rows = np.flatnonzero(group_test == heat_id)
-        weighted = []
-        forecasts = []
-        for other, model in per_heat_models.items():
-            distance = np.linalg.norm(prepared[int(heat_id)]["mean_spectrum"] - prepared[other]["mean_spectrum"])
-            weighted.append(np.exp(-(distance ** 2) / (2.0 * distance_scale ** 2)))
-            forecasts.append(_clip(model.predict(x_test[rows])))
-        weighted = np.asarray(weighted)
-        weighted = weighted / weighted.sum()
-        sim[rows] = np.tensordot(weighted, np.stack(forecasts, axis=0), axes=(0, 0))
-    members["similarity"] = sim
-    # Physical ridge, using the physical matrix aligned to the same valid rows.
-    phys_train, phys_test = _physical_pack(prepared, train, test, delay_fn, hyper)
-    scaler = StandardScaler().fit(phys_train)
-    ridge = RidgeCV(alphas=np.logspace(-2, 3, 8)).fit(scaler.transform(phys_train), y_train)
-    members["physical"] = _clip(ridge.predict(scaler.transform(phys_test)))
-    # Gradient boosting on global PLS scores.
-    score_model = PLSRegression(n_components=max(1, min(n_components, x_train.shape[0] // 5)), scale=True)
-    score_model.fit(x_train, y_train)
-    train_scores = score_model.transform(x_train)
-    test_scores = score_model.transform(x_test)
-    booster = MultiOutputRegressor(
-        HistGradientBoostingRegressor(max_depth=3, max_iter=120, learning_rate=0.08, random_state=2026)
-    )
-    booster.fit(train_scores, y_train)
-    members["boosting"] = _clip(booster.predict(test_scores))
-    return members, y_test, group_test
-
-
-def _similarity_scale(prepared, train) -> float:
-    means = [prepared[heat_id]["mean_spectrum"] for heat_id in train]
-    distances = []
-    for i in range(len(means)):
-        for j in range(i + 1, len(means)):
-            distances.append(np.linalg.norm(means[i] - means[j]))
-    return float(np.median(distances)) if distances else 1.0
-
-
-def _physical_pack(prepared, train, test, delay_fn, hyper):
-    def take(heat_ids):
-        blocks = []
-        for heat_id in heat_ids:
-            _, valid = _targets(prepared[heat_id], delay_fn, hyper["use_delay"])
-            if not hyper["use_delay"]:
-                _, delayed_valid = _targets(prepared[heat_id], delay_fn, True)
-                valid = valid & delayed_valid
-            blocks.append(prepared[heat_id]["physical"][hyper["rho"]][valid])
-        return np.vstack(blocks)
-
-    return take(train), take(test)
 
 
 def _simplex(predictions: dict, y_true: np.ndarray) -> tuple[list[str], np.ndarray]:
@@ -382,31 +149,6 @@ def _simplex(predictions: dict, y_true: np.ndarray) -> tuple[list[str], np.ndarr
 
 
 
-def _match_rows(pred: np.ndarray, target: np.ndarray) -> np.ndarray:
-    if pred.shape[0] == target.shape[0]:
-        return pred
-    # Different validity masks should not happen for the reported comparison.
-    n = min(pred.shape[0], target.shape[0])
-    return pred[:n]
-
-
-def _intensity_baseline(prepared, train, test, delay_fn, hyper):
-    def column(heat_ids):
-        blocks_x, blocks_y = [], []
-        for heat_id in heat_ids:
-            target, valid = _targets(prepared[heat_id], delay_fn, True)
-            intensity = prepared[heat_id]["physical"][1.0][valid, 0:1]
-            blocks_x.append(intensity)
-            blocks_y.append(target[valid])
-        return np.vstack(blocks_x), np.vstack(blocks_y)
-
-    x_train, y_train = column(train)
-    x_test, y_test = column(test)
-    scaler = StandardScaler().fit(x_train)
-    model = RidgeCV(alphas=np.logspace(-2, 3, 8)).fit(scaler.transform(x_train), y_train)
-    return _clip(model.predict(scaler.transform(x_test))), y_test
-
-
 def _scores(y_true: np.ndarray, y_pred: np.ndarray) -> dict:
     n = min(y_true.shape[0], y_pred.shape[0])
     y_true = y_true[:n]
@@ -421,38 +163,8 @@ def _scores(y_true: np.ndarray, y_pred: np.ndarray) -> dict:
     return out
 
 
-def _plot(collected, fig_dir: Path) -> None:
-    fig, axes = plt.subplots(3, 3, figsize=(11, 8), sharex=False)
-    for ax, item in zip(axes.ravel(), collected):
-        ax.plot(item["y"][:, 0], color="#9ca3af", lw=1, label="实测 CO₂")
-        ax.plot(item["combined"][:, 0], color="#b45309", lw=1, label="预测 CO₂")
-        ax.set_title(item["heat_id"])
-        ax.grid(alpha=0.2)
-    axes[0, 0].legend(frameon=False, fontsize=8)
-    fig.suptitle("留一炉：CO₂ 流量")
-    fig.tight_layout()
-    fig.savefig(fig_dir / "loho_co2.png", dpi=140)
-    plt.close(fig)
-    fig, axes = plt.subplots(3, 3, figsize=(11, 8))
-    for ax, item in zip(axes.ravel(), collected):
-        ax.plot(item["y"][:, 1], color="#9ca3af", lw=1)
-        ax.plot(item["combined"][:, 1], color="#1d4e89", lw=1)
-        ax.set_title(item["heat_id"])
-        ax.grid(alpha=0.2)
-    fig.suptitle("留一炉：CO 流量")
-    fig.tight_layout()
-    fig.savefig(fig_dir / "loho_co.png", dpi=140)
-    plt.close(fig)
-
-
-def _cause_oxygen(record: dict, delay: float) -> np.ndarray:
-    if delay <= 0:
-        return np.asarray(record["oxygen"], dtype=float)
-    return np.interp(record["time"] - delay, record["time"], record["oxygen"], left=float(record["oxygen"][0]))
-
-
-def _clock_table(prepared: dict, train_ids: list[int], delay: float):
-    oxygen = np.concatenate([_cause_oxygen(prepared[i], delay) for i in train_ids])
+def _clock_table(prepared: dict, train_ids: list[int]):
+    oxygen = np.concatenate([prepared[i]["oxygen"] for i in train_ids])
     gas = np.vstack([prepared[i]["gas"] for i in train_ids])
     edges = np.linspace(0.0, 4000.0, 61)
     centers = np.clip(np.digitize(oxygen, edges) - 1, 0, len(edges) - 2)
@@ -483,14 +195,6 @@ def _attach_oxygen(prepared: dict) -> None:
         prepared[heat_id]["oxygen"] = np.asarray(signal["oxygen"], dtype=float)
 
 
-def _score_pair(y_true: np.ndarray, y_pred: np.ndarray) -> float:
-    scale = np.maximum(y_true.std(axis=0), 1e-6)
-    resid = (y_true - y_pred) / scale
-    return float(np.mean(np.sum(resid ** 2, axis=1)))
-
-
-
-
 def _plot_primary(collected, fig_dir: Path) -> None:
     for key, title, filename in (
         ("combined", r"留一炉：$CO_2$ 流量", "loho_co2.png"),
@@ -511,7 +215,7 @@ def _plot_primary(collected, fig_dir: Path) -> None:
 
 
 def _early_spectrum(record: dict) -> np.ndarray:
-    values = record["absolute"][0.1]
+    values = record["absolute"]
     count = max(30, int(0.3 * len(values)))
     return values[:count].mean(axis=0)
 
@@ -525,18 +229,24 @@ def _similarity_weights(prepared: dict, target: int, train_ids: list[int]) -> np
     return weights / weights.sum()
 
 
-def _design(record: dict, clock: np.ndarray) -> np.ndarray:
-    return np.column_stack([record["shape"][0.1], clock])
+def _design(record: dict, clock: np.ndarray | None) -> np.ndarray:
+    shape = np.asarray(record["shape"], dtype=float)
+    if clock is None:
+        return shape
+    return np.column_stack([shape, clock])
 
 
-def _member_predictions(prepared, train_ids, target_ids, edges, mean):
+def _member_predictions(prepared, train_ids, target_ids, edges, mean, include_clock: bool):
     def pack(heat_ids):
         xs, ys, owners = [], [], []
         for heat_id in heat_ids:
-            clock = _apply_clock(edges, mean, _cause_oxygen(prepared[heat_id], 0.0))
-            xs.append(_design(prepared[heat_id], clock))
+            clock = None
+            if include_clock:
+                clock = _apply_clock(edges, mean, prepared[heat_id]["oxygen"])
+            features = _design(prepared[heat_id], clock)
+            xs.append(features)
             ys.append(prepared[heat_id]["gas"])
-            owners.append(np.full(len(clock), heat_id))
+            owners.append(np.full(len(features), heat_id))
         return np.vstack(xs), np.vstack(ys), np.concatenate(owners)
 
     x_train, y_train, owner_train = pack(train_ids)
@@ -568,15 +278,15 @@ def _member_predictions(prepared, train_ids, target_ids, edges, mean):
         forecasts = [_clip(per_heat[other].predict(x_test[rows])) for other in per_heat]
         similar[rows] = np.tensordot(weights, np.stack(forecasts, axis=0), axes=(0, 0))
     out["similarity"] = similar
-    out["oxygen"] = _clip(_apply_clock(edges, mean, np.concatenate([_cause_oxygen(prepared[i], 0.0) for i in target_ids])))
+    if include_clock:
+        oxygen = np.concatenate([prepared[i]["oxygen"] for i in target_ids])
+        out["oxygen"] = _clip(_apply_clock(edges, mean, oxygen))
     return out
 
 
-def run_final() -> None:
-    """Combine per-heat spectral models. Cumulative oxygen is a covariate, not a substitute."""
-    prepared = prepare()
-    _attach_oxygen(prepared)
+def _leave_one_heat(prepared: dict, include_clock: bool) -> tuple[list[dict], list[dict]]:
     labeled = list(prepared)
+    names = ["global", "group", "similarity"]
     collected = []
     weight_rows = []
     for test in labeled:
@@ -585,37 +295,47 @@ def run_final() -> None:
         oof_y = []
         for hold in train:
             inner = [heat_id for heat_id in train if heat_id != hold]
-            edges, mean = _clock_table(prepared, inner, 0.0)
-            fold = _member_predictions(prepared, inner, [hold], edges, mean)
+            edges, mean = _clock_table(prepared, inner) if include_clock else (None, None)
+            fold = _member_predictions(prepared, inner, [hold], edges, mean, include_clock)
             oof_pred.append(fold)
             oof_y.append(fold["y"])
-        names = ["global", "group", "similarity"]
         merged = {name: np.vstack([fold[name] for fold in oof_pred]) for name in names}
-        merged_y = np.vstack(oof_y)
-        order, weights = _simplex(merged, merged_y)
-        edges, mean = _clock_table(prepared, train, 0.0)
-        final = _member_predictions(prepared, train, [test], edges, mean)
+        order, weights = _simplex(merged, np.vstack(oof_y))
+        edges, mean = _clock_table(prepared, train) if include_clock else (None, None)
+        final = _member_predictions(prepared, train, [test], edges, mean, include_clock)
         combined = sum(weight * final[name] for weight, name in zip(weights, order))
-        collected.append(
-            {
-                "heat_id": prepared[test]["heat_id"],
-                "y": final["y"],
-                "combined": combined,
-                "oxygen": final["oxygen"],
-                **{name: final[name] for name in names},
-            }
-        )
+        row = {
+            "heat_id": prepared[test]["heat_id"],
+            "y": final["y"],
+            "combined": combined,
+            **{name: final[name] for name in names},
+        }
+        if include_clock:
+            row["oxygen"] = final["oxygen"]
+        collected.append(row)
         weight_rows.append({"heat_id": prepared[test]["heat_id"], **dict(zip(order, weights))})
         print(prepared[test]["heat_id"], dict(zip(order, np.round(weights, 3))), _scores(final["y"], combined), flush=True)
+    return collected, weight_rows
+
+
+def _metric_frame(collected: list[dict], names: tuple[str, ...]) -> pd.DataFrame:
     rows = []
     y_all = np.vstack([item["y"] for item in collected])
-    for name in ("combined", "global", "group", "similarity", "oxygen"):
+    for name in names:
         pred = np.vstack([item[name] for item in collected])
         rows.append({"scope": "pooled", "model": name, **_scores(y_all, pred)})
     for item in collected:
-        for name in ("combined", "global", "group", "similarity", "oxygen"):
+        for name in names:
             rows.append({"scope": item["heat_id"], "model": name, **_scores(item["y"], item[name])})
-    frame = pd.DataFrame(rows)
+    return pd.DataFrame(rows)
+
+
+def run_final() -> None:
+    """Combine per-heat spectral models. Cumulative oxygen is a covariate, not a substitute."""
+    prepared = prepare()
+    _attach_oxygen(prepared)
+    collected, weight_rows = _leave_one_heat(prepared, True)
+    frame = _metric_frame(collected, ("combined", "global", "group", "similarity", "oxygen"))
     frame.to_csv(TAB / "q3_metrics.csv", index=False)
     pd.DataFrame(weight_rows).to_csv(TAB / "q3_weights.csv", index=False)
     json_path = TAB / "q3_metrics.json"
@@ -626,6 +346,10 @@ def run_final() -> None:
         FIG / "q3",
     )
     print(frame[frame["scope"] == "pooled"].to_string(index=False), flush=True)
+    spectral, _ = _leave_one_heat(prepared, False)
+    spectral_frame = _metric_frame(spectral, ("combined", "global", "group", "similarity"))
+    spectral_frame.to_csv(TAB / "q3_spectral_only_metrics.csv", index=False)
+    print(spectral_frame[spectral_frame["scope"] == "pooled"].to_string(index=False), flush=True)
 
 
 if __name__ == "__main__":

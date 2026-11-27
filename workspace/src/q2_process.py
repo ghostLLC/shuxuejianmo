@@ -16,7 +16,6 @@ import pandas as pd
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from config import CACHE, DT, FIG, MISSING_FLUE_HEATS, TAB
-from delay_model import delay_events
 from load_data import ATTACHMENTS, load_heat
 from pspline import (
     fit_unconstrained_series,
@@ -120,8 +119,6 @@ def main() -> None:
     fig_dir.mkdir(parents=True, exist_ok=True)
     TAB.mkdir(parents=True, exist_ok=True)
     signals = {}
-    events_by_heat = []
-    delay_sources = []
     for heat_index, _, _ in ATTACHMENTS:
         heat = load_heat(heat_index)
         heat_id = str(heat["heat_id"])
@@ -149,16 +146,8 @@ def main() -> None:
                     "co_negative_fraction": co["negative_fraction"],
                 }
             )
-            events, source = delay_events(time, oxygen["flow"], np.column_stack([co2["rate"], co["rate"]]), DT)
-            record["delay_source"] = source
-            for event in events:
-                event["heat_id"] = heat_id
-                event["heat_index"] = heat_index
-            events_by_heat.append(events)
-            delay_sources.append(source)
-            print(f"  events {len(events)} negative fractions {co2['negative_fraction']:.4f} {co['negative_fraction']:.4f}", flush=True)
+            print(f"  negative fractions {co2['negative_fraction']:.4f} {co['negative_fraction']:.4f}", flush=True)
         else:
-            events_by_heat.append([])
             print("  flue gas missing", flush=True)
         signals[heat_index] = record
         _plot_heat(heat_id, record, fig_dir)
@@ -241,11 +230,39 @@ def _plot_heat(heat_id: str, record: dict, out_dir: Path) -> None:
     plt.close(fig)
 
 
-def _clock_mean(train: list[dict], delay: float, key: str) -> tuple[np.ndarray, np.ndarray]:
-    oxygen = np.concatenate(
-        [np.interp(item["time"] - delay, item["time"], item["oxygen"], left=float(item["oxygen"][0])) for item in train]
-    )
-    gas = np.concatenate([item[key] for item in train])
+def _apply_mean(edges: np.ndarray, mean: np.ndarray, oxygen: np.ndarray) -> np.ndarray:
+    bins = np.clip(np.digitize(oxygen, edges) - 1, 0, len(mean) - 1)
+    return mean[bins]
+
+
+def _generation_pairs(record: dict, key: str, lag: float, low: float, high: float):
+    """Samples whose gas was generated while the lance flow was inside the bin.
+
+    The cause time s must leave 30 s of record ahead, so every candidate lag
+    uses the same s. The observed gas is r(s+lag), and the oxygen is V(s).
+    """
+    time = record["time"]
+    usable = time + 30.0 <= time[-1]
+    inside = usable & (record["flow"] >= low) & (record["flow"] < high)
+    if int(inside.sum()) < 30:
+        return None
+    oxygen = record["oxygen"][inside]
+    gas = np.interp(time[inside] + lag, time, record[key])
+    return oxygen, gas
+
+
+def _fit_lookup(train: list[dict], key: str, lag: float) -> tuple[np.ndarray, np.ndarray]:
+    oxygen = []
+    gas = []
+    for record in train:
+        time = record["time"]
+        usable = time + 30.0 <= time[-1]
+        oxygen.append(record["oxygen"][usable])
+        gas.append(np.interp(time[usable] + lag, time, record[key]))
+    return _clock_mean_from_pairs(np.concatenate(oxygen), np.concatenate(gas))
+
+
+def _clock_mean_from_pairs(oxygen: np.ndarray, gas: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     edges = np.linspace(0.0, 4000.0, 81)
     bins = np.clip(np.digitize(oxygen, edges) - 1, 0, len(edges) - 2)
     total = np.zeros(len(edges) - 1)
@@ -263,17 +280,12 @@ def _clock_mean(train: list[dict], delay: float, key: str) -> tuple[np.ndarray, 
     return edges, mean
 
 
-def _apply_mean(edges: np.ndarray, mean: np.ndarray, oxygen: np.ndarray) -> np.ndarray:
-    bins = np.clip(np.digitize(oxygen, edges) - 1, 0, len(mean) - 1)
-    return mean[bins]
-
-
 def _delay_by_flow(signals: dict) -> tuple[pd.DataFrame, dict]:
-    """Delay is the shift that best aligns flue gas with cumulative oxygen.
+    """Delay at the lance flow that generated the gas.
 
-    For a candidate lag, each held-out heat is predicted by the bin-mean gas of
-    the other heats at V(t-lag). The lag is estimated inside lance-flow bins
-    because the problem asks for the delay at different lance flow rates.
+    r(s+τ) is compared with the leave-one-heat bin mean of gas at oxygen V(s).
+    Each heat is scaled by its own zero-lag error before averaging, so one heat
+    with a large gas variance cannot choose the lag.
     """
     records = [record for record in signals.values() if "co2" in record]
     lags = np.arange(0.0, 31.0, 1.0)
@@ -281,47 +293,65 @@ def _delay_by_flow(signals: dict) -> tuple[pd.DataFrame, dict]:
     rows = []
     for key, gas_name in (("co2", "CO2"), ("co", "CO")):
         for low, high in bins:
-            scores = []
-            sample_size = 0
-            for lag in lags:
-                square = 0.0
-                count = 0
-                for hold in records:
-                    train = [item for item in records if item is not hold]
-                    edges, mean = _clock_mean(train, float(lag), key)
-                    cause = np.interp(hold["time"] - lag, hold["time"], hold["oxygen"], left=float(hold["oxygen"][0]))
-                    error = hold[key] - _apply_mean(edges, mean, cause)
-                    mask = (hold["flow"] >= low) & (hold["flow"] < high)
-                    if int(mask.sum()) < 30:
-                        continue
-                    chosen = error[mask]
-                    square += float(np.dot(chosen, chosen))
-                    count += int(chosen.size)
-                if lag == 0.0:
-                    sample_size = count
-                scores.append(square / count if count else np.inf)
-            order = int(np.argmin(scores))
-            best = float(scores[order])
-            tied = [float(lag) for lag, score in zip(lags, scores) if score <= best * 1.01]
+            per_heat = []
+            for hold in records:
+                train = [item for item in records if item is not hold]
+                ratios = []
+                base = None
+                for lag in lags:
+                    edges, mean = _fit_lookup(train, key, float(lag))
+                    paired = _generation_pairs(hold, key, float(lag), low, high)
+                    if paired is None:
+                        ratios = []
+                        break
+                    oxygen, gas = paired
+                    error = gas - _apply_mean(edges, mean, oxygen)
+                    mse = float(np.dot(error, error) / error.size)
+                    if lag == 0.0:
+                        base = mse
+                    ratios.append(mse / base)
+                if ratios:
+                    per_heat.append(np.asarray(ratios))
+            if len(per_heat) < 4:
+                rows.append(
+                    {
+                        "gas": gas_name,
+                        "flow_low": low,
+                        "flow_high": high,
+                        "n_heats": len(per_heat),
+                        "delay_s": None,
+                        "delay_low_s": None,
+                        "delay_high_s": None,
+                        "mse_ratio_15s": None,
+                        "mse_ratio_30s": None,
+                        "status": "炉次不足",
+                    }
+                )
+                continue
+            mean_ratio = np.mean(np.vstack(per_heat), axis=0)
+            order = int(np.argmin(mean_ratio))
+            best = float(mean_ratio[order])
+            tied = [float(lag) for lag, value in zip(lags, mean_ratio) if value <= best * 1.01]
             rows.append(
                 {
                     "gas": gas_name,
                     "flow_low": low,
                     "flow_high": high,
-                    "n": sample_size,
+                    "n_heats": len(per_heat),
                     "delay_s": float(lags[order]),
                     "delay_low_s": min(tied),
                     "delay_high_s": max(tied),
-                    "mse": best,
-                    "mse_ratio_5s": float(scores[5] / scores[0]),
-                    "mse_ratio_15s": float(scores[15] / scores[0]),
-                    "mse_ratio_30s": float(scores[30] / scores[0]),
+                    "mse_ratio_15s": float(mean_ratio[15]),
+                    "mse_ratio_30s": float(mean_ratio[30]),
+                    "status": "已估计",
                 }
             )
     table = pd.DataFrame(rows)
     summary = {
-        "estimand": "留一炉均方误差最小的平移，使烟气流量对齐到 V(t-τ)",
-        "equivalence": "均方误差不超过最小值 1% 的平移视为不可区分",
+        "estimand": "产生时刻流量 q(s) 分档，留一炉比较 r(s+τ) 与 f(V(s))",
+        "aggregation": "各炉先除以本炉 τ=0 的均方误差，再取平均",
+        "equivalence": "平均相对误差不超过最小值 1% 的平移视为不可区分",
+        "minimum_heats": 4,
         "by_flow": rows,
     }
     return table, summary
@@ -333,11 +363,14 @@ def _plot_delay_loss(table: pd.DataFrame, out_dir: Path) -> None:
         part = table[table["gas"] == gas_name]
         labels = [f"{int(row.flow_low)}–{int(row.flow_high)}" for row in part.itertuples()]
         position = np.arange(len(part))
-        low = part["delay_low_s"].to_numpy()
-        high = part["delay_high_s"].to_numpy()
-        point = part["delay_s"].to_numpy()
-        ax.bar(position, high - low, bottom=low, color="#bfd7ea", label="1% 等价区间")
-        ax.scatter(position, point, color="#1f4e79", zorder=3, label="最小误差")
+        low = part["delay_low_s"].to_numpy(dtype=float)
+        high = part["delay_high_s"].to_numpy(dtype=float)
+        point = part["delay_s"].to_numpy(dtype=float)
+        known = np.isfinite(point)
+        ax.bar(position[known], (high - low)[known], bottom=low[known], color="#bfd7ea", label="1% 等价区间")
+        ax.scatter(position[known], point[known], color="#1f4e79", zorder=3, label="最小误差")
+        for index in position[~known]:
+            ax.text(index, 0.3, "炉次不足", ha="center", va="bottom", fontsize=8)
         ax.set_xticks(position)
         ax.set_xticklabels(labels)
         ax.set_xlabel("氧枪流量 (m³/s)")

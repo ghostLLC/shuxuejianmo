@@ -380,62 +380,6 @@ def _simplex(predictions: dict, y_true: np.ndarray) -> tuple[list[str], np.ndarr
     return names, weights
 
 
-def run() -> None:
-    prepared = prepare()
-    labeled = list(prepared)
-    fig_dir = FIG / "q3"
-    fig_dir.mkdir(parents=True, exist_ok=True)
-    collected = []
-    weight_rows = []
-    for test in labeled:
-        train = [heat_id for heat_id in labeled if heat_id != test]
-        print(f"Q3 test {prepared[test]['heat_id']}", flush=True)
-        hyper = select_hyper(prepared, train)
-        delay_fn, delay_kind = _curve_from(prepared, train)
-        # Out-of-fold member predictions on the training heats.
-        oof = []
-        oof_y = []
-        for hold in train:
-            inner = [heat_id for heat_id in train if heat_id != hold]
-            inner_delay, _ = _curve_from(prepared, inner)
-            members, y_hold, _ = _fit_predict_members(prepared, inner, [hold], hyper, inner_delay)
-            oof.append(members)
-            oof_y.append(y_hold)
-        names = list(oof[0])
-        merged_pred = {name: np.vstack([fold[name] for fold in oof]) for name in names}
-        merged_y = np.vstack(oof_y)
-        names, weights = _simplex(merged_pred, merged_y)
-        members, y_test, groups = _fit_predict_members(prepared, train, [test], hyper, delay_fn)
-        combined = sum(weight * members[name] for weight, name in zip(weights, names))
-        global_only = members["global"]
-        # Same stack hyperparameters with delay turned off.
-        off = dict(hyper)
-        off["use_delay"] = False
-        off_delay, _ = _curve_from(prepared, train)
-        off_members, y_off, _ = _fit_predict_members(prepared, train, [test], off, off_delay)
-        no_delay = sum(weight * off_members[name] for weight, name in zip(weights, names))
-        intensity, y_intensity = _intensity_baseline(prepared, train, [test], delay_fn, hyper)
-        train_gas = np.vstack([prepared[heat_id]["gas"] for heat_id in train])
-        mean_base = np.repeat(train_gas.mean(axis=0)[None, :], y_test.shape[0], axis=0)
-        collected.append(
-            {
-                "heat_index": test,
-                "heat_id": prepared[test]["heat_id"],
-                "y": y_test,
-                "combined": combined,
-                "global": global_only,
-                "no_delay": no_delay,
-                "y_no_delay": y_off,
-                "intensity": intensity,
-                "y_intensity": y_intensity,
-                "mean": mean_base,
-                "hyper": hyper,
-                "delay_kind": delay_kind,
-            }
-        )
-        weight_rows.append({"heat_id": prepared[test]["heat_id"], **hyper, "delay_kind": delay_kind, **dict(zip(names, weights))})
-        print(f"  weights {dict(zip(names, np.round(weights, 3)))}", flush=True)
-    _write_metrics(collected, weight_rows, fig_dir)
 
 
 def _match_rows(pred: np.ndarray, target: np.ndarray) -> np.ndarray:
@@ -461,30 +405,6 @@ def _intensity_baseline(prepared, train, test, delay_fn, hyper):
     scaler = StandardScaler().fit(x_train)
     model = RidgeCV(alphas=np.logspace(-2, 3, 8)).fit(scaler.transform(x_train), y_train)
     return _clip(model.predict(scaler.transform(x_test))), y_test
-
-
-def _write_metrics(collected, weight_rows, fig_dir: Path) -> None:
-    rows = []
-    pairs = {
-        "combined": ("y", "combined"),
-        "global_pls": ("y", "global"),
-        "no_delay": ("y_no_delay", "no_delay"),
-        "intensity": ("y_intensity", "intensity"),
-        "mean": ("y", "mean"),
-    }
-    for name, (y_key, p_key) in pairs.items():
-        y_true = np.vstack([item[y_key] for item in collected])
-        y_pred = np.vstack([item[p_key] for item in collected])
-        rows.append({"scope": "pooled", "model": name, **_scores(y_true, y_pred)})
-    for item in collected:
-        for name, (y_key, p_key) in pairs.items():
-            rows.append({"scope": item["heat_id"], "model": name, **_scores(item[y_key], item[p_key])})
-    frame = pd.DataFrame(rows)
-    frame.to_csv(TAB / "q3_metrics.csv", index=False)
-    pd.DataFrame(weight_rows).to_csv(TAB / "q3_weights.csv", index=False)
-    (TAB / "q3_metrics.json").write_text(frame.to_json(orient="records", force_ascii=False, indent=2), encoding="utf-8")
-    _plot(collected, fig_dir)
-    print(frame[frame["scope"] == "pooled"].to_string(index=False), flush=True)
 
 
 def _scores(y_true: np.ndarray, y_pred: np.ndarray) -> dict:
@@ -569,92 +489,6 @@ def _score_pair(y_true: np.ndarray, y_pred: np.ndarray) -> float:
     return float(np.mean(np.sum(resid ** 2, axis=1)))
 
 
-def run_primary() -> None:
-    """Real-time oxygen clock plus a spectral residual, validated leave-one-heat-out.
-
-    Cumulative oxygen is known at the lance without waiting for the flue gas.
-    A spectral-only model cannot see this blowing schedule and fails on heats
-    whose flame brightness differs from the training majority. The residual
-    term is kept only when inner validation says it reduces error.
-    """
-    prepared = prepare()
-    _attach_oxygen(prepared)
-    labeled = list(prepared)
-    fig_dir = FIG / "q3"
-    fig_dir.mkdir(parents=True, exist_ok=True)
-    collected = []
-    for test in labeled:
-        train = [heat_id for heat_id in labeled if heat_id != test]
-        best = None
-        for delay in (0.0, 15.0, 30.0, 45.0):
-            for n_components in (0, 6, 12):
-                scores = []
-                for hold in train:
-                    inner = [heat_id for heat_id in train if heat_id != hold]
-                    edges, mean = _clock_table(prepared, inner, delay)
-                    if n_components:
-                        x_blocks, r_blocks = [], []
-                        for heat_id in inner:
-                            base = _apply_clock(edges, mean, _cause_oxygen(prepared[heat_id], delay))
-                            x_blocks.append(prepared[heat_id]["shape"][0.1])
-                            r_blocks.append(prepared[heat_id]["gas"] - base)
-                        model = PLSRegression(n_components=n_components, scale=True)
-                        model.fit(np.vstack(x_blocks), np.vstack(r_blocks))
-                    else:
-                        model = None
-                    base = _apply_clock(edges, mean, _cause_oxygen(prepared[hold], delay))
-                    pred = base if model is None else base + model.predict(prepared[hold]["shape"][0.1])
-                    pred = _clip(pred)
-                    scores.append(_score_pair(prepared[hold]["gas"], pred))
-                score = float(np.mean(scores))
-                if best is None or score < best[0]:
-                    best = (score, delay, n_components)
-        _, delay, n_components = best
-        edges, mean = _clock_table(prepared, train, delay)
-        base = _apply_clock(edges, mean, _cause_oxygen(prepared[test], delay))
-        if n_components:
-            x_blocks, r_blocks = [], []
-            for heat_id in train:
-                fitted = _apply_clock(edges, mean, _cause_oxygen(prepared[heat_id], delay))
-                x_blocks.append(prepared[heat_id]["shape"][0.1])
-                r_blocks.append(prepared[heat_id]["gas"] - fitted)
-            model = PLSRegression(n_components=n_components, scale=True)
-            model.fit(np.vstack(x_blocks), np.vstack(r_blocks))
-            full = _clip(base + model.predict(prepared[test]["shape"][0.1]))
-        else:
-            full = _clip(base)
-        clock_only = _clip(base)
-        y_true = prepared[test]["gas"]
-        collected.append(
-            {
-                "heat_id": prepared[test]["heat_id"],
-                "y": y_true,
-                "combined": full,
-                "global": clock_only,
-                "delay": delay,
-                "n_components": n_components,
-            }
-        )
-        print(
-            f"Q3 {prepared[test]['heat_id']} delay {delay:.0f}s components {n_components} "
-            f"clock {_scores(y_true, clock_only)} full {_scores(y_true, full)}",
-            flush=True,
-        )
-    rows = []
-    for name, key in (("oxygen_clock", "global"), ("oxygen_plus_spectrum", "combined")):
-        y_true = np.vstack([item["y"] for item in collected])
-        y_pred = np.vstack([item[key] for item in collected])
-        rows.append({"scope": "pooled", "model": name, **_scores(y_true, y_pred)})
-    for item in collected:
-        for name, key in (("oxygen_clock", "global"), ("oxygen_plus_spectrum", "combined")):
-            rows.append({"scope": item["heat_id"], "model": name, **_scores(item["y"], item[key])})
-    frame = pd.DataFrame(rows)
-    frame.to_csv(TAB / "q3_metrics.csv", index=False)
-    pd.DataFrame(
-        [{"heat_id": item["heat_id"], "delay_s": item["delay"], "spectral_components": item["n_components"]} for item in collected]
-    ).to_csv(TAB / "q3_weights.csv", index=False)
-    _plot_primary(collected, fig_dir)
-    print(frame[frame["scope"] == "pooled"].to_string(index=False), flush=True)
 
 
 def _plot_primary(collected, fig_dir: Path) -> None:

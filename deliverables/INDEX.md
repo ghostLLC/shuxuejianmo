@@ -9,5 +9,6 @@
 - `tables/q3_metrics.csv`：全体、分组、分炉光谱组合的留一误差，以及只含累计氧的对照。
 - `tables/q3_weights.csv`：每炉全体、分组、分炉三项的组合权重。
 - `tables/q3_spectral_only_metrics.csv`：同一套组合去掉累计氧协变量后的对照。
+- `图表说明.md`：正文 19 张图和 9 张表的画法、数据来源和文件位置。
 - `PAPER_HANDOFF.md`：论文可写内容与禁止加强的结论。
 - `paper/main.pdf`：按提交规范排好的英文论文。图中的文字是英文。

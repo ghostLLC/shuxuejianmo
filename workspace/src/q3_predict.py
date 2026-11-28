@@ -32,7 +32,7 @@ plt.rcParams["axes.unicode_minus"] = False
 COMMON_GRID = np.arange(341.0, 1023.0 + 1e-9, 2.0)
 
 
-def causal_spectra(spectrum: np.ndarray, wavelength: np.ndarray) -> np.ndarray:
+def causal_spectra(spectrum: np.ndarray, wavelength: np.ndarray, prefix_fraction: float = 0.3) -> np.ndarray:
     """Wavelength-only robust P-spline.
 
     The spike scale and the penalty both use only the first 30 percent of
@@ -42,7 +42,7 @@ def causal_spectra(spectrum: np.ndarray, wavelength: np.ndarray) -> np.ndarray:
     spectrum = np.asarray(spectrum, dtype=float)
     weights = trapezoid_weights(wavelength)
     sqrt_w = np.sqrt(weights)
-    n_train = max(30, int(0.3 * spectrum.shape[0]))
+    n_train = max(30, int(prefix_fraction * spectrum.shape[0]))
     _, sigma = spatial_spike_mask(spectrum[:n_train])
     spike, _ = spatial_spike_mask(spectrum, sigma=sigma)
     censored = long_saturation_mask(spectrum)
@@ -96,7 +96,7 @@ def ewma(values: np.ndarray, rho: float) -> np.ndarray:
     return out
 
 
-def prepare() -> dict:
+def prepare(prefix_fraction: float = 0.3) -> dict:
     prepared = {}
     for heat_index, _, _ in ATTACHMENTS:
         if heat_index in MISSING_FLUE_HEATS:
@@ -104,7 +104,11 @@ def prepare() -> dict:
         heat = load_heat(heat_index)
         signal = np.load(CACHE / f"q2_signal_{heat_index:02d}.npz")
         print(f"Q3 features {heat['heat_id']}", flush=True)
-        spectra = causal_spectra(np.asarray(heat["spectrum"], dtype=float), np.asarray(heat["wavelength"], dtype=float))
+        spectra = causal_spectra(
+            np.asarray(heat["spectrum"], dtype=float),
+            np.asarray(heat["wavelength"], dtype=float),
+            prefix_fraction=prefix_fraction,
+        )
         smoothed = ewma(spectra.astype(float), 0.1)
         scale = np.maximum(smoothed.mean(axis=1, keepdims=True), 1e-8)
         prepared[heat_index] = {
@@ -113,7 +117,7 @@ def prepare() -> dict:
             "gas": np.column_stack([signal["co2_raw"], signal["co_raw"]]),
             "absolute": smoothed,
             "shape": np.column_stack([smoothed / scale, np.log(scale.ravel())]),
-            "prefix": max(30, int(0.3 * len(smoothed))),
+            "prefix": max(30, int(prefix_fraction * len(smoothed))),
         }
     return prepared
 
@@ -223,7 +227,7 @@ def _plot_primary(collected, fig_dir: Path) -> None:
 
 def _early_spectrum(record: dict) -> np.ndarray:
     values = record["absolute"]
-    count = max(30, int(0.3 * len(values)))
+    count = int(record["prefix"])
     return values[:count].mean(axis=0)
 
 
@@ -243,7 +247,7 @@ def _design(record: dict, clock: np.ndarray | None) -> np.ndarray:
     return np.column_stack([shape, clock])
 
 
-def _member_predictions(prepared, train_ids, target_ids, edges, mean, include_clock: bool):
+def _member_predictions(prepared, train_ids, target_ids, edges, mean, include_clock: bool, n_components: int = 8):
     def pack(heat_ids):
         xs, ys, owners = [], [], []
         for heat_id in heat_ids:
@@ -260,7 +264,6 @@ def _member_predictions(prepared, train_ids, target_ids, edges, mean, include_cl
 
     x_train, y_train, owner_train = pack(train_ids)
     x_test, y_test, owner_test = pack(target_ids)
-    n_components = 8
     out = {"y": y_test, "owner": owner_test}
     out["global"] = _pls(x_train, y_train, x_test, n_components)
     grouped = np.zeros_like(y_test)
@@ -293,7 +296,7 @@ def _member_predictions(prepared, train_ids, target_ids, edges, mean, include_cl
     return out
 
 
-def _leave_one_heat(prepared: dict, include_clock: bool) -> tuple[list[dict], list[dict]]:
+def _leave_one_heat(prepared: dict, include_clock: bool, n_components: int = 8) -> tuple[list[dict], list[dict]]:
     labeled = list(prepared)
     names = ["global", "group", "similarity"]
     collected = []
@@ -305,13 +308,13 @@ def _leave_one_heat(prepared: dict, include_clock: bool) -> tuple[list[dict], li
         for hold in train:
             inner = [heat_id for heat_id in train if heat_id != hold]
             edges, mean = _clock_table(prepared, inner) if include_clock else (None, None)
-            fold = _member_predictions(prepared, inner, [hold], edges, mean, include_clock)
+            fold = _member_predictions(prepared, inner, [hold], edges, mean, include_clock, n_components)
             oof_pred.append(fold)
             oof_y.append(fold["y"])
         merged = {name: np.vstack([fold[name] for fold in oof_pred]) for name in names}
         order, weights = _simplex(merged, np.vstack(oof_y))
         edges, mean = _clock_table(prepared, train) if include_clock else (None, None)
-        final = _member_predictions(prepared, train, [test], edges, mean, include_clock)
+        final = _member_predictions(prepared, train, [test], edges, mean, include_clock, n_components)
         combined = sum(weight * final[name] for weight, name in zip(weights, order))
         row = {
             "heat_id": prepared[test]["heat_id"],

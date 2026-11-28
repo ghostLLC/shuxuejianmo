@@ -10,8 +10,8 @@ MODEL = ROOT / "deliverables" / "models"
 
 DT = 0.5
 SATURATION = 65535.0
-# Attachment 1 has identically zero flue-gas columns. See the evaluation protocol.
-MISSING_FLUE_HEATS = {1}
+# The corrected attachment 1 restores the flue-gas columns. No heat is excluded.
+MISSING_FLUE_HEATS = set()
 COMMON_GRID = None  # filled below to keep the constant explicit
 
 def common_wavelength_grid() -> "np.ndarray":

@@ -25,7 +25,7 @@ plt.rcParams["axes.unicode_minus"] = False
 
 def gas_against_oxygen() -> None:
     fig, axes = plt.subplots(1, 2, figsize=(10.2, 4.4), sharex=True)
-    for index in range(2, 11):
+    for index in range(1, 11):
         signal = np.load(ROOT / "workspace" / "cache" / f"q2_signal_{index:02d}.npz")
         heat = str(np.load(ROOT / "workspace" / "cache" / f"heat_{index:02d}.npz")["heat_id"])
         oxygen = np.asarray(signal["oxygen"], dtype=float)

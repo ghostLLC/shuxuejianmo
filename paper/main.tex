@@ -11,7 +11,7 @@
 \pagestyle{frontmatterstyle}
 
 \begin{abstract}
-Ten converter heats are recorded every \(0.5\,\mathrm{s}\). Each record contains a flame spectrum, cumulative oxygen, and the instantaneous volume flows of \(\mathrm{CO_2}\) and \(\mathrm{CO}\). The last two columns are volume flows, not concentrations. Heat 6B03205 has flue-gas columns that are identically zero while its oxygen matches the published example, so those two columns are treated as missing.
+Ten converter heats are recorded every \(0.5\,\mathrm{s}\). Each record contains a flame spectrum, cumulative oxygen, and the instantaneous volume flows of \(\mathrm{CO_2}\) and \(\mathrm{CO}\). The last two columns are volume flows, not concentrations. The corrected attachment 1 restores the flue-gas columns of heat 6B03205. At sequence 500 they are \(18.71\) and \(31.96\,\mathrm{m^3/s}\), matching the problem statement, while the spectrum and cumulative oxygen are unchanged.
 
 Isolated spectral spikes are points that are strict local extrema and deviate from the chord of their wavelength neighbors by more than eight robust standard deviations. They account for \(0.09\%\) to \(0.51\%\) of the samples. Runs of the ceiling value \(65535\) of length at least three are right-censored. A tensor-product cubic P-spline then reconstructs a continuous spectrum for every heat. On a censored run the reported intensity is at least \(65535\).
 
@@ -19,7 +19,7 @@ Lance flow is the derivative of a monotone cubic P-spline fitted to cumulative o
 
 The delay belongs to the lance flow at the moment the gas is generated. For a candidate shift \(\tau\), gas observed at \(s+\tau\) is compared with the leave-one-heat bin mean of gas at cumulative oxygen \(V(s)\). Each heat is scaled by its own zero-shift error before the heats are averaged. In every flow bin with at least four heats, the \(1\%\) equivalence interval contains \(0\,\mathrm{s}\). Shifts of \(15\,\mathrm{s}\) and \(30\,\mathrm{s}\) increase the error. The bin at or above \(8\,\mathrm{m^3/s}\) has only two heats, so no delay is reported there. The intervals overlap, and the data do not identify a numerical decrease of delay with flow.
 
-Because every estimated interval contains zero, the prediction model uses the spectrum and cumulative oxygen at the same instant. The offline spectrum uses the whole heat, so the real-time feature is the same wavelength P-spline with its penalty fixed on a prefix of the first \(30\%\) of frames, and at least \(30\) frames. Training and scoring begin after that prefix. On the remaining \(8482\) leave-one-heat samples, the root-mean-square errors are \(2.02\,\mathrm{m^3/s}\) for \(\mathrm{CO_2}\) and \(8.10\,\mathrm{m^3/s}\) for \(\mathrm{CO}\), with coefficients of determination \(0.700\) and \(0.468\). Removing the spectrum leaves \(0.625\) and \(0.661\). Removing the oxygen covariates leaves \(-0.126\) and \(-0.344\).
+Because every estimated interval contains zero, the prediction model uses the spectrum and cumulative oxygen at the same instant. The offline spectrum uses the whole heat, so the real-time feature is the same wavelength P-spline with its penalty fixed on a prefix of the first \(30\%\) of frames, and at least \(30\) frames. Training and scoring begin after that prefix. On the \(9518\) leave-one-heat samples after that prefix, now including heat 6B03205, the root-mean-square errors are \(2.58\,\mathrm{m^3/s}\) for \(\mathrm{CO_2}\) and \(9.00\,\mathrm{m^3/s}\) for \(\mathrm{CO}\), with coefficients of determination \(0.502\) and \(0.365\). Removing the spectrum leaves \(0.555\) and \(0.563\). Removing the oxygen covariates leaves \(-0.047\) and \(-0.146\).
 
 \keywords{converter spectrum \quad P-spline \quad flue-gas delay \quad partial least squares}
 \end{abstract}
@@ -42,7 +42,7 @@ E_g(t)=\int_{0}^{t} r_g(s)\,ds,
 \]
 with \(E_g(0)=0\). The integral is the trapezoidal sum on the sampling grid.
 
-Heat 6B03205 is attachment 1. Its oxygen at the published example row agrees with the problem statement, but both flue-gas columns are zero throughout the file. Those columns are excluded from delay estimation and from supervised scoring. The spectrum and the oxygen record are retained.
+Heat 6B03205 is attachment 1. An earlier file had identically zero flue-gas columns. The corrected file keeps the same spectrum and the same cumulative oxygen, and it restores the flue-gas flows. Sequence 500 is oxygen \(998.97\,\mathrm{m^3}\), \(\mathrm{CO_2}\) \(18.71\,\mathrm{m^3/s}\) and CO \(31.96\,\mathrm{m^3/s}\), which is the row printed in the problem. All ten heats therefore enter the delay calculation and the supervised score.
 
 \section{Continuous spectra}
 \subsection{Spike and saturation rules}
@@ -108,7 +108,7 @@ q(t)=V'(t)\ge 0.
 \]
 The raw oxygen series often stays constant for one sample. The smoothing parameter is therefore chosen only among penalties whose flow series has lag-one autocorrelation above \(0.8\). A near-zero derivative variance is accepted, because a constant flow has no alternating increments. Flue-gas flow uses the same Huber P-spline. A reconstructed flow with a negligible negative part is projected to zero before integration.
 
-Figure~\ref{fig:signals} shows the six series for heat 6C02060. The other eight heats with flue-gas records have the same six panels. Heat 6B03205 has only the oxygen panels.
+Figure~\ref{fig:signals} shows the six series for heat 6C02060. Figure~\ref{fig:signals205} shows the same six series for heat 6B03205 after the flue-gas columns were restored. The other eight heats have the same layout.
 
 \begin{figure}[htbp]
 \centering
@@ -117,12 +117,19 @@ Figure~\ref{fig:signals} shows the six series for heat 6C02060. The other eight 
 \label{fig:signals}
 \end{figure}
 
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.92\textwidth]{figures/signals_6B03205.png}
+\caption{The same six series for heat 6B03205, using the restored flue-gas columns.}
+\label{fig:signals205}
+\end{figure}
+
 \subsection{Relation to cumulative oxygen}
 The stoichiometric regression uses the same time for emission and oxygen. The delay calculation below does not justify a shift: every estimated equivalence interval contains \(0\,\mathrm{s}\). The number of linear segments is chosen from \(\{1,2,3\}\) by the Bayesian information criterion. The slope is a ratio of analyzer volume flows.
 
-Every heat selects three segments for both gases. For \(\mathrm{CO_2}\), the middle slope is the largest in every heat and lies in \([3.93,5.30]\). For \(\mathrm{CO}\), the first slope is smaller than both later slopes. The largest \(\mathrm{CO}\) slope is the middle segment for heats 6B03206 and 6B03271, and the last segment for the other seven. The last \(\mathrm{CO}\) slope is not uniformly \(7\) to \(10\): heat 6C02057 ends at \(4.69\). At the same temperature and pressure, one cubic metre of oxygen can produce about two cubic metres of \(\mathrm{CO}\). The fitted ratios are larger than that bound, so they are not reported as standard molar yields and are not rescaled by an assumed temperature. The coefficient of determination of cumulative emission on cumulative oxygen is not used, because both series are integrals and the coefficient is then close to one for almost any positive flows.
+All ten heats select three segments for both gases. For \(\mathrm{CO_2}\), the middle slope is the largest in every heat and lies in \([3.93,5.30]\). Heat 6B03205 has middle slope \(4.84\). For \(\mathrm{CO}\), the first slope is smaller than both later slopes. The largest \(\mathrm{CO}\) slope is the middle segment for heats 6B03205, 6B03206 and 6B03271, and the last segment for the other seven. The last \(\mathrm{CO}\) slope is not uniformly \(7\) to \(10\): heat 6C02057 ends at \(4.69\). Heat 6B03205 ends at \(8.36\), after a middle slope of \(11.93\). At the same temperature and pressure, one cubic metre of oxygen can produce about two cubic metres of \(\mathrm{CO}\). The fitted ratios are larger than that bound, so they are not reported as standard molar yields and are not rescaled by an assumed temperature. The coefficient of determination of cumulative emission on cumulative oxygen is not used, because both series are integrals and the coefficient is then close to one for almost any positive flows.
 
-The same-time relation of the instantaneous flows to cumulative oxygen is shown in Figure~\ref{fig:gasoxygen}. Dividing each heat into three equal ranges of cumulative oxygen, the mean \(\mathrm{CO_2}\) flow is highest in the middle third for eight heats. Heat 6C02057 declines across the three thirds, from \(13.79\) to \(11.44\,\mathrm{m^3/s}\). The mean CO flow in the first third is between \(1.43\) and \(9.43\,\mathrm{m^3/s}\). In the later two thirds it lies between \(32\) and \(53\,\mathrm{m^3/s}\). For seven heats the last third is at least as high as the middle third. Heats 6C02057 and 6C02059 are higher in the middle third. These flow levels are the continuous rates whose integrals produce the slopes in Table~\ref{tab:slopes}.
+The same-time relation of the instantaneous flows to cumulative oxygen is shown in Figure~\ref{fig:gasoxygen}, now with all ten heats. Dividing each heat into three equal ranges of cumulative oxygen, the mean \(\mathrm{CO_2}\) flow is highest in the middle third for eight heats. Heat 6C02057 declines from \(13.79\) to \(11.44\,\mathrm{m^3/s}\). Heat 6B03205 is highest in the last third (\(13.21\,\mathrm{m^3/s}\)). The mean CO flow in the first third is between \(1.43\) and \(9.43\,\mathrm{m^3/s}\). In the later two thirds it lies between \(32.45\) and \(53.93\,\mathrm{m^3/s}\). For seven heats the last third is at least as high as the middle third. Heats 6B03205, 6C02057 and 6C02059 are higher in the middle third. These flow levels are the continuous rates whose integrals produce the slopes in Table~\ref{tab:slopes}.
 
 \begin{figure}[htbp]
 \centering
@@ -142,6 +149,7 @@ The same-time relation of the instantaneous flows to cumulative oxygen is shown 
 \cmidrule(lr){2-4}\cmidrule(lr){5-7}
 Heat & early & middle & late & early & middle & late \\
 \midrule
+6B03205 & 2.47 & 4.84 & 2.40 & 1.65 & 11.93 & 8.36 \\
 6B03206 & 1.59 & 4.49 & 2.43 & 0.73 & 8.76 & 7.08 \\
 6B03270 & 2.28 & 4.67 & 2.69 & 0.65 & 5.34 & 10.21 \\
 6B03271 & 2.40 & 4.74 & 2.51 & 0.35 & 8.51 & 7.50 \\
@@ -162,7 +170,7 @@ r_g(s+\tau)=f_g\bigl(V(s)\bigr)+\varepsilon.
 \]
 The candidate shifts are \(\tau=0,1,\ldots,30\,\mathrm{s}\). A generation time \(s\) is kept only when \(s+30\) is still inside the record. Every candidate therefore uses the same set of \(s\). Times that do not leave \(30\,\mathrm{s}\) ahead are dropped. Oxygen is never replaced by \(V(0)\).
 
-The function \(f_g\) is estimated without the heat being scored. On the other heats, and at the same \(\tau\), the gas \(r_g(u+\tau)\) is averaged in bins of \(50\,\mathrm{m^3}\) of \(V(u)\). The held-out error is \(r_g(s+\tau)-f_g(V(s))\). The nine heats differ by an order of magnitude in gas variance, so a pooled sum of squares would be decided by the most variable heat. Each heat is divided by its own mean squared error at \(\tau=0\), and those ratios are averaged across heats. Shifts whose average relative error is within \(1\%\) of the minimum are not distinguished. A bin is reported only when at least four heats each contribute at least \(30\) samples.
+The function \(f_g\) is estimated without the heat being scored. On the other heats, and at the same \(\tau\), the gas \(r_g(u+\tau)\) is averaged in bins of \(50\,\mathrm{m^3}\) of \(V(u)\). The held-out error is \(r_g(s+\tau)-f_g(V(s))\). The ten heats differ by an order of magnitude in gas variance, so a pooled sum of squares would be decided by the most variable heat. Each heat is divided by its own mean squared error at \(\tau=0\), and those ratios are averaged across heats. Shifts whose average relative error is within \(1\%\) of the minimum are not distinguished. A bin is reported only when at least four heats each contribute at least \(30\) samples.
 
 The bins are \([0,4)\), \([4,6)\), \([6,8)\), and \([8,20)\,\mathrm{m^3/s}\). Flow below \(4\,\mathrm{m^3/s}\) is the start and end of the blow. The main blow is split at \(6\,\mathrm{m^3/s}\). Sustained flow at or above \(8\,\mathrm{m^3/s}\) occurs in only two heats.
 
@@ -177,19 +185,19 @@ Lance flow is not correlated with flue-gas flow. During the main blow the lance 
 \toprule
 Gas & Flow (\(\mathrm{m^3/s}\)) & Heats & \(\hat\tau\) (s) & Interval (s) & Error at \(30\,\mathrm{s}\) \\
 \midrule
-\(\mathrm{CO_2}\) & 0--4 & 8 & 0 & 0--0 & 3.53 \\
-\(\mathrm{CO_2}\) & 4--6 & 9 & 1 & 0--3 & 2.41 \\
-\(\mathrm{CO_2}\) & 6--8 & 9 & 0 & 0--0 & 2.03 \\
+\(\mathrm{CO_2}\) & 0--4 & 9 & 0 & 0--0 & 3.12 \\
+\(\mathrm{CO_2}\) & 4--6 & 10 & 1 & 0--3 & 2.14 \\
+\(\mathrm{CO_2}\) & 6--8 & 10 & 0 & 0--0 & 2.03 \\
 \(\mathrm{CO_2}\) & 8--20 & 2 &  &  &  \\
-CO & 0--4 & 8 & 0 & 0--0 & 2.65 \\
-CO & 4--6 & 9 & 0 & 0--1 & 1.76 \\
-CO & 6--8 & 9 & 0 & 0--0 & 1.76 \\
+CO & 0--4 & 9 & 0 & 0--1 & 2.45 \\
+CO & 4--6 & 10 & 0 & 0--1 & 1.54 \\
+CO & 6--8 & 10 & 0 & 0--0 & 1.89 \\
 CO & 8--20 & 2 &  &  &  \\
 \bottomrule
 \end{tabular}
 \end{table}
 
-The last column of Table~\ref{tab:delay} is the average relative error at \(30\,\mathrm{s}\), divided by the error at \(0\,\mathrm{s}\). The same ratio at \(15\,\mathrm{s}\) is between \(1.30\) and \(1.48\) in every reported bin. Figure~\ref{fig:delay} shows the intervals. All of them contain \(0\,\mathrm{s}\) and overlap one another. The estimates therefore do not identify a slope of delay against flow. The two heats at or above \(8\,\mathrm{m^3/s}\) do not agree with each other, so that bin is left blank rather than represented by either heat.
+The last column of Table~\ref{tab:delay} is the average relative error at \(30\,\mathrm{s}\), divided by the error at \(0\,\mathrm{s}\). The same ratio at \(15\,\mathrm{s}\) is between \(1.20\) and \(1.47\) in every reported bin. Figure~\ref{fig:delay} shows the intervals. All of them contain \(0\,\mathrm{s}\) and overlap one another. The estimates therefore do not identify a slope of delay against flow. The two heats at or above \(8\,\mathrm{m^3/s}\) do not agree with each other, so that bin is left blank rather than represented by either heat.
 
 \begin{figure}[htbp]
 \centering
@@ -205,16 +213,16 @@ The prediction target is the measured analyzer flow at time \(t\). Table~\ref{ta
 The feature is that smoothed frame divided by its mean, together with the logarithm of the mean. Cumulative oxygen enters as two extra columns: the training heats' bin means of \(\mathrm{CO_2}\) and \(\mathrm{CO}\). The test heat does not contribute to those bin means.
 
 \subsection{Combination across heats}
-Three partial least squares models, each with eight components, use this feature \cite{wold2001}. The global model uses every training heat. The group model uses heats 2--4 or heats 5--10, according to the wavelength calibration of the test heat. The third model fits one partial least squares regression on each training heat and weights those predictions by the distance between early spectra. The early spectrum is the mean of the first \(30\%\) of frames, and at least the first \(30\) frames. The test heat's later frames are not used in the distance.
+Three partial least squares models, each with eight components, use this feature \cite{wold2001}. The global model uses every training heat. The group model uses heats 1--4 or heats 5--10, according to the wavelength calibration of the test heat. The third model fits one partial least squares regression on each training heat and weights those predictions by the distance between early spectra. The early spectrum is the mean of the first \(30\%\) of frames, and at least the first \(30\) frames. The test heat's later frames are not used in the distance.
 
-The three weights are a simplex. They are nonnegative and sum to one, and they minimize the squared error of the mixture on the out-of-fold predictions of the training heats. The test heat is absent from every fit, every oxygen table, and every weight. Predictions are projected to be nonnegative. Heat 6B03205 has no flue-gas labels, so it is not a tenth supervised score.
+The three weights are a simplex. They are nonnegative and sum to one, and they minimize the squared error of the mixture on the out-of-fold predictions of the training heats. The test heat is absent from every fit, every oxygen table, and every weight. Predictions are projected to be nonnegative. Heat 6B03205 is now the tenth supervised score.
 
 \subsection{Leave-one-heat results}
-Table~\ref{tab:pred} reports the combined model after the calibration prefix. The pooled root-mean-square errors on \(8482\) samples are \(2.02\,\mathrm{m^3/s}\) for \(\mathrm{CO_2}\) and \(8.10\,\mathrm{m^3/s}\) for \(\mathrm{CO}\). The coefficients of determination are \(0.700\) and \(0.468\). Heat 6C02057 has a negative \(\mathrm{CO_2}\) coefficient, \(-0.306\). Heats 6C02058, 6C02060, and 6C02108 have negative CO coefficients, \(-1.171\), \(-0.548\), and \(-0.139\). Figure~\ref{fig:loho} compares the measured and predicted \(\mathrm{CO_2}\) series on this same window.
+Table~\ref{tab:pred} reports the combined model after the calibration prefix, with heat 6B03205 included. The pooled root-mean-square errors on \(9518\) samples are \(2.58\,\mathrm{m^3/s}\) for \(\mathrm{CO_2}\) and \(9.00\,\mathrm{m^3/s}\) for \(\mathrm{CO}\). The coefficients of determination are \(0.502\) and \(0.365\). Heat 6B03205 is not described by the other heats: its coefficients are \(-2.011\) and \(-0.443\). Heat 6C02057 also has a negative \(\mathrm{CO_2}\) coefficient, \(-0.236\). Heats 6C02058, 6C02060 and 6C02108 have negative CO coefficients, \(-0.919\), \(-0.277\) and \(-0.170\). Figure~\ref{fig:loho} compares the measured and predicted \(\mathrm{CO_2}\) series on this window. Figure~\ref{fig:loho-co} is the same comparison for CO.
 
-The weights are nonnegative and sum to one. The similarity weight of heat 6B03270 is zero; the other weights are positive. Oxygen-only prediction, using the same bin means and no spectrum, has coefficients \(0.625\) and \(0.661\). The combined model is better for \(\mathrm{CO_2}\) and worse for \(\mathrm{CO}\). The spectrum is still required by the question, so the oxygen-only fit remains a baseline.
+The weights are nonnegative and sum to one. The group weight of heat 6B03271 is zero; the other weights are positive. Oxygen-only prediction, using the same bin means and no spectrum, has coefficients \(0.555\) and \(0.563\). On this ten-heat score the combined model is below the oxygen-only baseline for both gases. The spectrum is still required by the question, so the oxygen-only fit remains a baseline and is not substituted for the combined model.
 
-The spectral-only control removes the two oxygen columns and repeats the same three-model simplex on the same \(8482\) rows. Its pooled coefficients are \(-0.126\) for \(\mathrm{CO_2}\) and \(-0.344\) for \(\mathrm{CO}\), with root-mean-square errors \(3.92\) and \(12.88\,\mathrm{m^3/s}\). The global member alone is worse still, at \(-0.200\) and \(-0.407\). Spectra without the oxygen clock do not predict a held-out heat.
+The spectral-only control removes the two oxygen columns and repeats the same three-model simplex on the same \(9518\) rows. Its pooled coefficients are \(-0.047\) for \(\mathrm{CO_2}\) and \(-0.146\) for \(\mathrm{CO}\), with root-mean-square errors \(3.74\) and \(12.09\,\mathrm{m^3/s}\). The global member alone is worse, at \(-0.598\) and \(-0.518\). Spectra without the oxygen clock do not predict a held-out heat.
 
 \begin{table}[htbp]
 \centering
@@ -225,17 +233,18 @@ The spectral-only control removes the two oxygen columns and repeats the same th
 \toprule
 Heat & \(n\) & \(\mathrm{CO_2}\) RMSE & \(\mathrm{CO_2}\ R^2\) & CO RMSE & CO \(R^2\) \\
 \midrule
-6B03206 & 918 & 2.02 & 0.734 & 5.51 & 0.856 \\
-6B03270 & 990 & 2.25 & 0.725 & 9.13 & 0.509 \\
-6B03271 & 994 & 2.29 & 0.629 & 10.96 & 0.293 \\
-6C02057 & 543 & 3.06 & $-0.306$ & 6.22 & 0.493 \\
-6C02058 & 941 & 1.40 & 0.608 & 9.59 & $-1.171$ \\
-6C02059 & 1089 & 2.07 & 0.816 & 9.62 & 0.488 \\
-6C02060 & 962 & 1.41 & 0.337 & 6.29 & $-0.548$ \\
-6C02107 & 1022 & 1.79 & 0.237 & 3.81 & 0.749 \\
-6C02108 & 1023 & 1.97 & 0.350 & 8.04 & $-0.139$ \\
+6B03205 & 1036 & 4.84 & $-2.011$ & 12.80 & $-0.443$ \\
+6B03206 & 918 & 2.40 & 0.628 & 8.68 & 0.643 \\
+6B03270 & 990 & 2.74 & 0.593 & 6.89 & 0.721 \\
+6B03271 & 994 & 1.87 & 0.753 & 10.82 & 0.310 \\
+6C02057 & 543 & 2.98 & $-0.236$ & 5.90 & 0.543 \\
+6C02058 & 941 & 2.05 & 0.164 & 9.01 & $-0.919$ \\
+6C02059 & 1089 & 2.20 & 0.791 & 12.06 & 0.195 \\
+6C02060 & 962 & 1.34 & 0.396 & 5.72 & $-0.277$ \\
+6C02107 & 1022 & 1.76 & 0.263 & 3.96 & 0.730 \\
+6C02108 & 1023 & 1.90 & 0.397 & 8.15 & $-0.170$ \\
 \midrule
-Pooled & 8482 & 2.02 & 0.700 & 8.10 & 0.468 \\
+Pooled & 9518 & 2.58 & 0.502 & 9.00 & 0.365 \\
 \bottomrule
 \end{tabular}
 \end{table}
@@ -243,8 +252,15 @@ Pooled & 8482 & 2.02 & 0.700 & 8.10 & 0.468 \\
 \begin{figure}[htbp]
 \centering
 \includegraphics[width=\textwidth]{figures/loho_co2.png}
-\caption{Measured and predicted \(\mathrm{CO_2}\) flow. Each panel is predicted without that heat's labels.}
+\caption{Measured and predicted \(\mathrm{CO_2}\) flow after the calibration prefix. Each panel is predicted without that heat's labels.}
 \label{fig:loho}
+\end{figure}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\textwidth]{figures/loho_co.png}
+\caption{Measured and predicted CO flow on the same rows. Heat 6B03205 is included.}
+\label{fig:loho-co}
 \end{figure}
 
 \section{Conclusions}
@@ -252,9 +268,9 @@ The ten spectra have continuous reconstructions after isolated spikes are remove
 
 The delay calculation uses the lance flow at generation and a fixed set of generation times. Where at least four heats are available, the delay is \(0\,\mathrm{s}\), or a \(1\%\) interval that contains \(0\,\mathrm{s}\) and is no wider than \(0\) to \(3\,\mathrm{s}\). A shift of \(15\) or \(30\,\mathrm{s}\) is worse in every reported bin. Flow at or above \(8\,\mathrm{m^3/s}\) cannot be assigned a delay from two disagreeing heats. A decrease of delay with flow is not identified.
 
-Real-time prediction combines three spectral models and the simultaneous oxygen clock, and it is scored only after the calibration prefix. The leave-one-heat coefficients of determination on those \(8482\) samples are \(0.700\) and \(0.468\). Spectra without the oxygen clock do not carry the prediction across heats.
+Real-time prediction combines three spectral models and the simultaneous oxygen clock, and it is scored only after the calibration prefix. With heat 6B03205 included, the leave-one-heat coefficients of determination on \(9518\) samples are \(0.502\) and \(0.365\). Both are below the oxygen-only baseline. Spectra without the oxygen clock do not carry the prediction across heats.
 
-The main limitations are the missing flue-gas labels of heat 6B03205, the two-heat gap above \(8\,\mathrm{m^3/s}\), and the fact that the volume ratios are not standard molar yields. The registration number on the summary sheet is a placeholder and must be replaced before submission.
+The main limitations are the poor transfer to heat 6B03205, the two-heat gap above \(8\,\mathrm{m^3/s}\), and the fact that the volume ratios are not standard molar yields. The registration number on the summary sheet is a placeholder and must be replaced before submission.
 
 \begin{thebibliography}{9}
 \bibitem{eilers1996} Eilers P H C, Marx B D. Flexible smoothing with B-splines and penalties[J]. Statistical Science, 1996, 11(2): 89--121.

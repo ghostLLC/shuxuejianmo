@@ -202,7 +202,7 @@ def _plot_primary(collected, fig_dir: Path) -> None:
         ("combined", "Leave-one-heat CO flow", "loho_co.png"),
     ):
         column = 0 if "CO_2" in title else 1
-        fig, axes = plt.subplots(3, 3, figsize=(11, 8))
+        fig, axes = plt.subplots(2, 5, figsize=(14, 6.2))
         for ax, item in zip(axes.ravel(), collected):
             ax.plot(item["y"][:, column], color="#9ca3af", lw=1.0, label="measured")
             ax.plot(item["combined"][:, column], color="#b45309" if column == 0 else "#1d4e89", lw=1.0, label="predicted")

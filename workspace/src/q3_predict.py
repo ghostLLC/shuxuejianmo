@@ -33,17 +33,23 @@ COMMON_GRID = np.arange(341.0, 1023.0 + 1e-9, 2.0)
 
 
 def causal_spectra(spectrum: np.ndarray, wavelength: np.ndarray) -> np.ndarray:
-    """Wavelength-only robust P-spline. Lambda is chosen on the first 30% of frames."""
+    """Wavelength-only robust P-spline.
+
+    The spike scale and the penalty both use only the first 30 percent of
+    frames, and at least the first 30 frames. Frames after that prefix do not
+    enter either choice.
+    """
     spectrum = np.asarray(spectrum, dtype=float)
     weights = trapezoid_weights(wavelength)
     sqrt_w = np.sqrt(weights)
-    spike, _ = spatial_spike_mask(spectrum)
+    n_train = max(30, int(0.3 * spectrum.shape[0]))
+    _, sigma = spatial_spike_mask(spectrum[:n_train])
+    spike, _ = spatial_spike_mask(spectrum, sigma=sigma)
     censored = long_saturation_mask(spectrum)
     filled = _fill_spikes(spectrum, spike | censored)
     basis = make_orth_basis(wavelength, 80, weights=weights)
     weighted = filled * sqrt_w
     rhs = weighted @ basis.orth
-    n_train = max(30, int(0.3 * spectrum.shape[0]))
     lam = _pooled_lambda(rhs[:n_train], weighted[:n_train], basis.nu)
     shrink = 1.0 / (1.0 + lam * basis.nu)
     alpha = rhs * shrink

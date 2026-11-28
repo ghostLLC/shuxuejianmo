@@ -217,20 +217,26 @@ def long_saturation_mask(y: np.ndarray, min_run: int = 3) -> np.ndarray:
     return mask
 
 
-def spatial_spike_mask(y: np.ndarray, z_cut: float = 8.0) -> tuple[np.ndarray, float]:
+def spatial_spike_mask(
+    y: np.ndarray, z_cut: float = 8.0, sigma: float | None = None
+) -> tuple[np.ndarray, float]:
     """Isolated one-pixel spikes.
 
     The residual is the deviation from the chord of the two wavelength neighbours.
     The point must also be a strict local extremum, so the two neighbours of a
     spike are not themselves deleted. A running median is not used: on a steep
     monotone slope that median is the centre sample and the residual collapses.
+    When sigma is omitted, it is the robust scale of every residual in y.
+    Question 3 supplies the scale from the calibration prefix, so later frames
+    cannot move the threshold.
     """
     vector = y.ndim == 1
     data = np.asarray(y, dtype=float)[None, :] if vector else np.asarray(y, dtype=float)
     resid = data[:, 1:-1] - 0.5 * (data[:, :-2] + data[:, 2:])
-    centre = float(np.median(resid))
-    sigma = 1.4826 * float(np.median(np.abs(resid - centre)))
-    sigma = max(sigma, 1e-8)
+    if sigma is None:
+        centre = float(np.median(resid))
+        sigma = 1.4826 * float(np.median(np.abs(resid - centre)))
+    sigma = max(float(sigma), 1e-8)
     extremum = (data[:, 1:-1] - data[:, :-2]) * (data[:, 1:-1] - data[:, 2:]) > 0
     mask = np.zeros(data.shape, dtype=bool)
     mask[:, 1:-1] = extremum & (np.abs(resid) > z_cut * sigma)

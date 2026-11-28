@@ -117,7 +117,7 @@ def prediction_figures() -> None:
         (0, r"Leave-one-heat $CO_2$ flow", "loho_co2.png", "#b45309"),
         (1, "Leave-one-heat CO flow", "loho_co.png", "#1d4e89"),
     ):
-        fig, axes = plt.subplots(3, 3, figsize=(11, 8))
+        fig, axes = plt.subplots(2, 5, figsize=(14, 6.2))
         for ax, item in zip(axes.ravel(), collected):
             ax.plot(item["y"][:, column], color="#9ca3af", lw=1.0, label="measured")
             ax.plot(item["combined"][:, column], color=color, lw=1.0, label="predicted")

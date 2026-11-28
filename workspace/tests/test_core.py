@@ -15,6 +15,7 @@ from pspline import (
     monotone_refit,
     robust_surface,
     series_derivative,
+    spatial_spike_mask,
 )
 
 
@@ -82,6 +83,21 @@ def test_surface_spike_recovery():
     assert rmse < 12.0, rmse
 
 
+def test_spike_scale_from_a_prefix_ignores_later_frames():
+    rng = np.random.default_rng(3)
+    prefix = 1000.0 + rng.normal(0.0, 2.0, size=(40, 50))
+    prefix[0, 20] += 50.0
+    later = 1000.0 + rng.normal(0.0, 40.0, size=(80, 50))
+    whole = np.vstack([prefix, later])
+    mask_prefix, sigma_prefix = spatial_spike_mask(prefix)
+    mask_whole, sigma_whole = spatial_spike_mask(whole)
+    mask_frozen, sigma_used = spatial_spike_mask(whole, sigma=sigma_prefix)
+    assert sigma_whole > 5.0 * sigma_prefix
+    assert abs(sigma_used - sigma_prefix) < 1e-12
+    assert np.array_equal(mask_frozen[:40], mask_prefix)
+    assert not np.array_equal(mask_whole[:40], mask_prefix)
+
+
 if __name__ == "__main__":
     test_orthonormal_recovery()
     print("recovery ok")
@@ -91,3 +107,5 @@ if __name__ == "__main__":
     print("monotone ok")
     test_surface_spike_recovery()
     print("surface ok")
+    test_spike_scale_from_a_prefix_ignores_later_frames()
+    print("prefix scale ok")

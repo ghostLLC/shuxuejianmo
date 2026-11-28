@@ -6,6 +6,7 @@ Data/
 *.xlsb
 *.pdf
 !paper/main.pdf
+!paper/main_zh.pdf
 paper/*.aux
 paper/*.log
 paper/*.toc

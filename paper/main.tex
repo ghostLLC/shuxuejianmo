@@ -421,6 +421,66 @@ Spectrum only & 3.74 & $-0.052$ & 12.13 & $-0.153$ \\
 \label{fig:ablation}
 \end{figure}
 
+\section{Derivations}
+The estimators above are the objects that are minimized. This section writes the steps that turn those objects into the numbers in the tables. No new sample and no new penalty are introduced here.
+
+\subsection{Spike scale and the censored loss}
+The chord residual at an interior wavelength is
+\[
+e_{ij}=Y_{ij}-\tfrac12(Y_{i,j-1}+Y_{i,j+1}).
+\]
+A point is a candidate spike only if it is also a strict local extremum, so the two neighbours of a spike are not deleted with it. One robust scale is computed from every residual of the heat,
+\[
+\hat\sigma=1.4826\,\mathrm{median}|e_{ij}-\mathrm{median}(e)|.
+\]
+The factor \(1.4826\) makes \(\hat\sigma\) a consistent scale for Gaussian noise. A separate scale on each frame would follow the local noise and would mark smooth steep regions as spikes. The threshold used in the paper is \(8\hat\sigma\).
+
+A run of the value \(65535\) of length at least three is not a spike. It is removed from the squared loss. If it were kept, those few ceiling values would dominate \(\|Y-\hat Y\|^2\) and the spline would oscillate beside the run. The reported intensity on such a run is \(\max(\hat I,65535)\), because the sensor establishes a lower bound, not a point value.
+
+\subsection{Diagonal penalty and GCV}
+Let \(B(t)\) and \(C(\lambda)\) be the cubic B-spline bases, and let \(W\) be the diagonal matrix of trapezoidal wavelength weights. Those weights are the lengths that make \(y^\top W y\) the discrete form of \(\int y(\lambda)^2\,d\lambda\). The Gram matrix \(C^\top W C\) and the second-difference penalty \(P\) are reduced together: first whiten the weighted Gram, then diagonalize the penalty in that coordinate. In the resulting coordinates \(\varphi_k(t)\) and \(\psi_l(\lambda)\),
+\[
+I(t,\lambda)=\sum_{k,l}\alpha_{kl}\varphi_k(t)\psi_l(\lambda),
+\]
+and the penalized normal equation is elementwise,
+\[
+\hat\alpha_{kl}=\frac{R_{kl}}{1+\lambda_t\nu_k+\lambda_\lambda\mu_l}.
+\]
+The hat matrix is diagonal in these coordinates, so its trace is the sum of the shrinkage factors \(1/(1+\lambda_t\nu_k+\lambda_\lambda\mu_l)\). With \(n\) observed locations,
+\[
+\mathrm{GCV}(\lambda_t,\lambda_\lambda)=\frac{\|Y-\hat Y\|^2/n}{(1-\mathrm{tr}(H)/n)^2}.
+\]
+Pairs with \(\mathrm{tr}(H)>0.95n\) are discarded. The selected pair is the remaining minimum. Spike and censored locations are filled with the current fit and the fit is repeated until those locations no longer change the loss on the observed locations. If the effective degrees of freedom then exceed \(85\%\) of the tensor dimension, the time basis is enlarged by \(1.5\) and the surface is refitted once.
+
+The real-time spectrum uses only the wavelength factor of this construction. Its scale \(\hat\sigma\) and its penalty are computed on the prefix of the first \(30\%\) of frames, and on at least \(30\) frames. Later frames are scored with that fixed scale and that fixed penalty. They do not re-enter the median or the GCV.
+
+\subsection{Nonnegative lance flow}
+On uniform knots, the derivative of a cubic B-spline is nonnegative whenever the raw coefficients are nondecreasing. That condition is sufficient, and it is the constraint used here. An unconstrained pilot is fit first. If its derivative becomes negative, the coefficients are reparameterized by a free first coefficient and softplus increments, and the Huber loss plus the same second-difference penalty is minimized. The lance flow reported in the figures is the analytic derivative of this spline, not a numerical difference of \(V\).
+
+Raw cumulative oxygen is often constant for one sample of \(0.5\,\mathrm{s}\). Among penalties that pass GCV, only those whose flow series has lag-one autocorrelation above \(0.8\) are kept. That restriction stops the spline from turning a one-sample hold into an up-and-down flow. A nearly constant positive flow is allowed, because its increments do not alternate.
+
+\subsection{Delay at the generation time}
+Let \(s\) be the time at which the gas is generated and let the analyzer be read at \(s+\tau\). The oxygen state at generation is \(V(s)\), and the lance flow at generation is \(q(s)=V'(s)\). The comparison is therefore
+\[
+r_g(s+\tau)=f_g\bigl(V(s)\bigr)+\varepsilon,
+\]
+with \(s\) placed in the bin of \(q(s)\). The candidate shifts are \(\tau=0,1,\ldots,30\,\mathrm{s}\). Only times with \(s+30\,\mathrm{s}\) still inside the record are used, so every candidate shift is scored on the same set of \(s\). A time that does not leave \(30\,\mathrm{s}\) ahead is dropped. It is not clamped to \(V(0)\).
+
+The function \(f_g\) is the mean of \(r_g(u+\tau)\) in bins of \(50\,\mathrm{m^3}\) of \(V(u)\), estimated on the other heats. The held-out squared error of heat \(h\) is divided by that heat's squared error at \(\tau=0\) before the heats are averaged. A pooled sum of squares would be decided by the heat with the largest gas variance. Shifts whose average relative error is within \(1\%\) of the minimum are not distinguished. A bin with fewer than four heats, or with fewer than \(30\) samples in a heat, is not given a number.
+
+A cross-correlation of \(q\) and \(r_g\) is not this estimand. During the main blow, \(q\) is nearly level while \(r_g\) still changes with the chemical stage. The two series are not translates of each other, so a correlation peak does not define \(\tau\).
+
+Every reported \(1\%\) interval contains \(0\,\mathrm{s}\). The stoichiometric regression is therefore taken at the same time. The number of linear pieces is chosen from \(\{1,2,3\}\) by the Bayesian information criterion. The slope is a ratio of analyzer volumes, in \(\mathrm{m^3}\) per \(\mathrm{m^3}\). It is not an integral of the instantaneous-flow means in Figure~\ref{fig:gasoxygen}, and it is not rescaled to a standard molar yield.
+
+\subsection{Simplex of the three predictors}
+At a scored time \(t\), the feature is the causal spectral shape, the logarithm of its mean, and the two training-heat bin means \(f_{\mathrm{CO_2}}(V(t))\) and \(f_{\mathrm{CO}}(V(t))\). Three partial least squares regressions with eight components use that feature: all training heats, the training heats of the same wavelength group, and one regression on each training heat. The third predictor weights those heats by the distance between prefix-mean spectra. The test heat's frames after the prefix are not in that distance.
+
+Let \(\hat r^{(m)}\) be the out-of-fold prediction of member \(m\) on the training heats, and let \(r\) be the measured flow there. The weights solve
+\[
+\min_{w\ge 0,\;\sum_m w_m=1}\ \bigl\|r-\textstyle\sum_m w_m\hat r^{(m)}\bigr\|^2.
+\]
+The test heat is absent from the features, from the oxygen bins, and from this minimization. A negative coordinate of the resulting prediction is replaced by zero. The oxygen-only and spectrum-only fits repeat the same protocol with one block of columns removed. They are controls. The question asks for the spectrum and for a combination across heats, so the reported model remains the three-member simplex.
+
 \section{Sensitivity}
 Figure~\ref{fig:robust} varies the spike cut and displays the registered delay band. Raising the cut from 6 to 10 lowers the spike count on every heat. The surfaces in this paper use 8. On the delay curves already computed, the minimizing shift does not move when the equivalence tolerance changes from \(0.5\%\) to \(2\%\). At \(0.5\%\), the two CO bands that are \(0\)--\(1\,\mathrm{s}\) under the registered \(1\%\) rule collapse to the single point \(0\,\mathrm{s}\). The \(\mathrm{CO_2}\) band at \(4\)--\(6\,\mathrm{m^3/s}\) stays \(0\)--\(3\,\mathrm{s}\) at \(0.5\%\) and widens to \(0\)--\(4\,\mathrm{s}\) at \(2\%\). Every one of these bands still contains \(0\,\mathrm{s}\).
 

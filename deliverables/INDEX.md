@@ -1,10 +1,11 @@
 # 正式成果索引
 
-- `figures/q1/`：十炉连续光谱的三维图和二维图。
-- `figures/q2/`：十炉氧枪与烟气曲线，以及各流量档的时延区间。附件 1 的烟气已按更正文件恢复。
-- `figures/q3/`：十炉留一预测与实测。
+- `figures/q1/`：十炉连续光谱，以及一张局部去尖峰、饱和平台对照。
+- `figures/q2/`：十炉氧枪与烟气曲线、各流量档的时延区间、时延损失曲线，以及 6B03205 的三段化学计量。附件 1 的烟气已按更正文件恢复。
+- `figures/q3/`：十炉留一预测、六个模型的误差与十炉权重、尖峰阈值和预测灵敏度。
 - `tables/q1_spectrum_summary.csv`：尖峰、饱和和有效自由度。
 - `tables/q2_delay_by_flow.csv`、`q2_delay_summary.json`：不同氧枪流量下的烟气时延。
+- `tables/q2_delay_loss_curve.csv`：各流量档从 0 到 30 秒的平均相对误差。8–20 m³/s 炉数不足，没有写入。
 - `tables/q2_stoichiometry.csv`：同一时刻累计氧上的分段体积流量比。
 - `tables/q3_metrics.csv`：全体、分组、分炉光谱组合的留一误差，以及只含累计氧的对照。
 - `tables/q3_weights.csv`：每炉全体、分组、分炉三项的组合权重。

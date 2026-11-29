@@ -15,3 +15,4 @@
 - 补上估计量的逐步推导：尖峰尺度、对角惩罚与 GCV、非负氧枪流量、生成时刻时延、三项单纯形。完整推导在 `research/数学推导.md`，英文正文和中文正文各有一节。
 - 第三问的氧协变量改为当时的累计氧表计读数，并重算留一预测。文稿口径改成与代码一致。范围见 `deliverables/修复说明-实时氧与口径.md`。
 - `deliverables/figures/q1/` 的二十张光谱图改为英文坐标。合成检验的打印数值见 `deliverables/synthetic_verification.md`。
+- 补充五张英文图：局部光谱去尖峰与饱和平台、分流量的时延损失曲线、6B03205 的三段化学计量、预测误差与堆叠权重、尖峰阈值和预测灵敏度。逐秒时延损失在 `deliverables/tables/q2_delay_loss_curve.csv`。说明见 `deliverables/图表说明.md`。

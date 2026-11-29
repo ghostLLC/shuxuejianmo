@@ -1,0 +1,30 @@
+{
+  "spike": {
+    "heat_id": "6B03206",
+    "time_s": 526.0,
+    "frame": 1052,
+    "wavelength_nm": [
+      760.996,
+      776.837
+    ],
+    "n_spike_in_window": 3,
+    "n_censored_in_window": 0,
+    "shoulder_relative_error": 0.8230200534127998,
+    "reconstruction": "tensor-product surface at this frame",
+    "shaded": false
+  },
+  "plateau": {
+    "heat_id": "6C02107",
+    "time_s": 723.0,
+    "frame": 1446,
+    "wavelength_nm": [
+      759.84,
+      776.892
+    ],
+    "n_spike_in_window": 1,
+    "n_censored_in_window": 17,
+    "shoulder_relative_error": 0.0300065889861641,
+    "reconstruction": "one-frame wavelength P-spline, six fills, ceiling on censored runs",
+    "shaded": true
+  }
+}

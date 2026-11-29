@@ -201,9 +201,15 @@ def _apply_clock(edges, mean, oxygen: np.ndarray) -> np.ndarray:
 
 
 def _attach_oxygen(prepared: dict) -> None:
+    """Meter reading of cumulative oxygen at each sample.
+
+    The Question 2 spline is fit to the whole heat, so its value at time t
+    depends on later oxygen readings. The real-time covariate is the raw
+    cumulative reading, which is known at t.
+    """
     for heat_id in prepared:
         signal = np.load(CACHE / f"q2_signal_{heat_id:02d}.npz")
-        prepared[heat_id]["oxygen"] = np.asarray(signal["oxygen"], dtype=float)
+        prepared[heat_id]["oxygen"] = np.asarray(signal["oxygen_raw"], dtype=float)
 
 
 def _plot_primary(collected, fig_dir: Path) -> None:

@@ -18,7 +18,7 @@ from config import FIG, TAB
 from load_data import ATTACHMENTS, load_heat
 from pspline import robust_surface
 
-plt.rcParams["font.sans-serif"] = ["Microsoft YaHei", "SimHei", "DejaVu Sans"]
+plt.rcParams["font.family"] = "DejaVu Sans"
 plt.rcParams["axes.unicode_minus"] = False
 
 

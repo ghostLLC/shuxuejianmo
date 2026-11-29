@@ -26,7 +26,7 @@ from pspline import (
     trapezoid_weights,
 )
 
-plt.rcParams["font.sans-serif"] = ["Microsoft YaHei", "SimHei", "DejaVu Sans"]
+plt.rcParams["font.family"] = "DejaVu Sans"
 plt.rcParams["axes.unicode_minus"] = False
 
 COMMON_GRID = np.arange(341.0, 1023.0 + 1e-9, 2.0)

@@ -14,3 +14,4 @@
 - 英文正文补入 19 张图和 9 张表。图由 `paper/build_gallery.py` 绘制。说明见 `deliverables/图表说明.md`。正文仍是 18 页。
 - 补上估计量的逐步推导：尖峰尺度、对角惩罚与 GCV、非负氧枪流量、生成时刻时延、三项单纯形。完整推导在 `research/数学推导.md`，英文正文和中文正文各有一节。
 - 第三问的氧协变量改为当时的累计氧表计读数，并重算留一预测。文稿口径改成与代码一致。范围见 `deliverables/修复说明-实时氧与口径.md`。
+- `deliverables/figures/q1/` 的二十张光谱图改为英文坐标。合成检验的打印数值见 `deliverables/synthetic_verification.md`。

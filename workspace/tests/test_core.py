@@ -29,7 +29,9 @@ def test_orthonormal_recovery():
     alpha[3] = -0.4
     y = basis.curve(alpha)
     fit = fit_unconstrained_series(y, basis)
-    assert np.max(np.abs(fit["fitted"] - y)) < 1e-5
+    max_abs = float(np.max(np.abs(fit["fitted"] - y)))
+    print(f"orthonormal_max_abs_error {max_abs:.6e}")
+    assert max_abs < 1e-5
 
 
 def test_derivative_of_a_line():
@@ -37,7 +39,9 @@ def test_derivative_of_a_line():
     basis = make_orth_basis(time, 18)
     fit = fit_unconstrained_series(time.copy(), basis)
     derivative = series_derivative(basis, fit, time)
-    assert np.max(np.abs(derivative - 1.0)) < 1e-4
+    max_abs = float(np.max(np.abs(derivative - 1.0)))
+    print(f"derivative_max_abs_error {max_abs:.6e}")
+    assert max_abs < 1e-4
 
 
 def test_monotone_coefficients_ignore_a_negative_spike():
@@ -54,7 +58,9 @@ def test_monotone_coefficients_ignore_a_negative_spike():
         "sigma": pilot["sigma"],
     }
     fit = monotone_refit(y, basis, pilot)
-    assert np.min(np.diff(fit["fitted"])) >= -1e-8
+    min_step = float(np.min(np.diff(fit["fitted"])))
+    print(f"monotone_min_step {min_step:.6e}")
+    assert min_step >= -1e-8
 
 
 def test_surface_spike_recovery():
@@ -76,9 +82,14 @@ def test_surface_spike_recovery():
     recall = float(np.mean(fit["spike"][spikes]))
     comparable = ~spikes & ~fit["censored"] & (np.arange(wave.size)[None, :] >= 20)
     rmse = float(np.sqrt(np.mean((fit["fitted"][comparable] - truth[comparable]) ** 2)))
+    censored_min = float(np.min(fit["fitted"][fit["censored"]]))
+    print(f"surface_spike_recall {recall:.6f}")
+    print(f"surface_rmse {rmse:.6f}")
+    print(f"surface_censored_min {censored_min:.6f}")
+    print(f"surface_isolated_ceiling_is_spike {bool(fit['spike'][10, 50])}")
     assert fit["censored"][:, 8:12].all()
     assert fit["spike"][10, 50]
-    assert np.min(fit["fitted"][fit["censored"]]) >= 65535.0 - 1e-6
+    assert censored_min >= 65535.0 - 1e-6
     assert recall >= 0.8
     assert rmse < 12.0, rmse
 
@@ -92,8 +103,14 @@ def test_spike_scale_from_a_prefix_ignores_later_frames():
     mask_prefix, sigma_prefix = spatial_spike_mask(prefix)
     mask_whole, sigma_whole = spatial_spike_mask(whole)
     mask_frozen, sigma_used = spatial_spike_mask(whole, sigma=sigma_prefix)
-    assert sigma_whole > 5.0 * sigma_prefix
-    assert abs(sigma_used - sigma_prefix) < 1e-12
+    ratio = float(sigma_whole / sigma_prefix)
+    scale_gap = abs(float(sigma_used) - float(sigma_prefix))
+    print(f"prefix_sigma {float(sigma_prefix):.6f}")
+    print(f"whole_sigma {float(sigma_whole):.6f}")
+    print(f"sigma_ratio {ratio:.6f}")
+    print(f"frozen_sigma_gap {scale_gap:.6e}")
+    assert ratio > 5.0
+    assert scale_gap < 1e-12
     assert np.array_equal(mask_frozen[:40], mask_prefix)
     assert not np.array_equal(mask_whole[:40], mask_prefix)
 
